@@ -112,6 +112,4 @@ inline bool contains(std::string hay,std::string needle) {
     low(hay); low(needle);
     return hay.find(needle)!=std::string::npos;
 }
-// Visual preview only (LOCALCLIENT_UI_DEMO=1): placeholder rows for checking the layout.
-inline bool demo() { static const bool on=std::getenv("LOCALCLIENT_UI_DEMO")!=nullptr; return on; }
 }

@@ -6,7 +6,7 @@ namespace ui {
 struct Item {
     std::string id,name,desc,group;
     int category=0;
-    bool on=false,pending=false,locked=false,demoItem=false;
+    bool on=false,pending=false,locked=false;
 };
 inline const char* kCategories[6]={"Combat","Movement","Player","Render","Visual","Client"};
 inline const char* kSettings[3]={"Configs","Friends","Settings"};
@@ -15,20 +15,6 @@ inline int vsyncInterval() {
     typedef int(WINAPI* Get)(void);
     static Get get=(Get)wglGetProcAddress("wglGetSwapIntervalEXT");
     return get?get():-1;
-}
-inline std::vector<Item>& demoItems() {
-    static std::vector<Item> items=[]{
-        std::vector<Item> v;
-        for(int i=0;i<8;++i)
-            v.push_back({"demoC"+std::to_string(i),"Placeholder module "+std::to_string(i+1),
-                         "One-line description of what this placeholder option would do.",
-                         i<4?"Group A":"Group B",0,false,false,false,true});
-        for(int i=1;i<6;++i)
-            v.push_back({"demoX"+std::to_string(i),"Placeholder module "+std::to_string(i+10),
-                         "One-line description of what this placeholder option would do.","",i,false,false,false,true});
-        return v;
-    }();
-    return items;
 }
 inline std::vector<Item> collect(Runtime& r) {
     std::vector<Item> out;
@@ -41,8 +27,7 @@ inline std::vector<Item> collect(Runtime& r) {
         it.pending=row.status.state==modules::State::Enabling || row.status.state==modules::State::Disabling;
         it.locked=spec.required && !r.local;
         out.push_back(std::move(it));
-    }
-    if(out.empty() && demo()) out=demoItems();
+    }
     return out;
 }
 inline ImU32 fade(ImU32 col,float alpha) {
@@ -240,8 +225,7 @@ inline bool menu(Runtime& r,int w,int h) {
             bool hit=row(c,m,click,listHot && !it->locked,y,it->name.c_str(),it->desc.c_str(),dt,it->id,alpha);
             toggle(c,it->id,967,y+27,it->on,dt,alpha);
             if(hit) {
-                if(it->demoItem) { for(auto& d:demoItems()) if(d.id==it->id) d.on=!d.on; }
-                else if(r.manager->request(it->id,!it->on)) panel.change();
+                if(r.manager->request(it->id,!it->on)) panel.change();
             }
             y+=62;
         }
