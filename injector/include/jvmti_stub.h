@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+/* jthread - opaque reference to Java thread */
+typedef jobject jthread;
+
 /* Versões JVMTI */
 #define JVMTI_VERSION_1_0 0x30010000
 #define JVMTI_VERSION_1_1 0x30010100
