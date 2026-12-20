@@ -1,6 +1,8 @@
 #pragma once
-#include "jvm_bridge.h"
 #include <jni.h>
+
+// Forward declaration para evitar dependência circular
+struct JvmContext;
 
 // Tipo de ClassLoader encontrado
 enum class ClassLoaderKind {

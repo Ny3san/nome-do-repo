@@ -72,7 +72,10 @@ typedef struct {
     unsigned int can_get_loaded_classes : 1;
 } jvmtiCapabilities;
 
-/* Event callback constants */
+/* Event callback constants and types */
+typedef jint jvmtiEvent;
+typedef jint jvmtiEventMode;
+
 #define JVMTI_EVENT_VM_INIT 60
 #define JVMTI_ENABLE 1
 #define JVMTI_DISABLE 0
