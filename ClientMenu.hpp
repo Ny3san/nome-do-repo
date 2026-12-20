@@ -89,14 +89,67 @@ inline void specks(const Ctx& c,float t) {
     }
 }
 
+// Right-hand settings panel of the selected module. Returns true when a value changed.
+inline bool settingsPanel(Runtime& r,const Ctx& c,const ImVec2& m,bool click,float x0,const std::string& id,
+                          std::string& drag,float dt) {
+    if(!r.manager->contains(id)) return false;
+    const auto& spec=r.manager->spec(id);
+    auto sum=r.manager->summary(id);
+    bool changed=false;
+    const float L=x0+16, R=x0+304;
+    card(c,x0,79,320,487,12,C(0x27292c),C(0x17191b),C(0x2c2f31));
+    text(c,semi,16.f,L,103,C(0xeeeeef),spec.name.c_str());
+    text(c,regular,12.f,L,121,C(0x75787b),kCategories[(int)spec.category]);
+    line(c,L,135,R,135,C(0x35383b),.8f);
+    text(c,regular,11.6f,L,152,C(0x7d8083),"General");
+    c.dl->PushClipRect(P(c,x0,160),P(c,x0+320,561),true);
+    float cy=178;
+    text(c,regular,14.f,L,cy,C(0xe6e7e8),"Enabled");
+    toggle(c,"p"+id,R,cy,sum.requested,dt,1.f);
+    if(click && inside(m,P(c,L,cy-14),P(c,R,cy+14)) && r.manager->request(id,!sum.requested)) changed=true;
+    cy+=34;
+    for(auto& [name,st]:spec.settings) {
+        int cur=sum.values.count(name)?sum.values.at(name):st.initial;
+        text(c,regular,14.f,L,cy,C(0xe6e7e8),name.c_str());
+        if(st.max-st.min==1) {
+            toggle(c,"p"+id+name,R,cy,cur!=0,dt,1.f);
+            if(click && inside(m,P(c,L,cy-14),P(c,R,cy+14)) && r.manager->edit(id,name,cur?st.min:st.max)) changed=true;
+            cy+=34; continue;
+        }
+        auto val=std::to_string(cur);
+        text(c,regular,13.f,R,cy,C(0x9a9da0),val.c_str(),1);
+        const float ty=cy+17, tw=R-L;
+        float t=st.max>st.min?(float)(cur-st.min)/(st.max-st.min):0.f;
+        card(c,L,ty-2,tw,4,2,C(0x4a4d50),C(0x4a4d50));
+        card(c,L,ty-2,(std::max)(4.f,tw*t),4,2,C(0xdcdddf),C(0xdcdddf));
+        circle(c,L+tw*t,ty,5.5f,C(0xf2f2f2),true);
+        ImVec2 a=P(c,L-6,ty-9),b=P(c,R+6,ty+9);
+        if(click && inside(m,a,b)) drag=id+"/"+name;
+        if(drag==id+"/"+name) {
+            if(ImGui::IsMouseDown(0)) {
+                float f=(std::max)(0.f,(std::min)(1.f,(m.x-P(c,L,0).x)/(tw*c.s)));
+                int v=st.min+(int)std::lround(f*(st.max-st.min));
+                if(v!=cur && r.manager->edit(id,name,v)) changed=true;
+            } else drag.clear();
+        }
+        cy+=44;
+    }
+    c.dl->PopClipRect();
+    return changed;
+}
+
 // Returns true when "Stop runtime" is pressed.
 inline bool menu(Runtime& r,int w,int h) {
     static int page=0;
     static char search[48]="";
-    static float scroll=0;
+    static float scroll=0, ext=0;
+    static std::string picked,drag;
+    const float kPanel=330.f;
     auto& io=ImGui::GetIO();
     float dt=io.DeltaTime;
-    float W=(std::min)(w*.9f,h*.9f*1006.f/588.f), s=W/1006.f, H=588.f*s;
+    ext=animate("ext",picked.empty()?0.f:1.f,dt)*kPanel;
+    const float DW=1006.f+ext;
+    float W=(std::min)(w*.9f,h*.9f*DW/588.f), s=W/DW, H=588.f*s;
     ImVec2 o{std::floor((w-W)*.5f),std::floor((h-H)*.5f)};
     ImGui::SetNextWindowPos({0,0});
     ImGui::SetNextWindowSize({(float)w,(float)h});
@@ -111,13 +164,13 @@ inline bool menu(Runtime& r,int w,int h) {
     bool stop=false;
 
     dl->AddRectFilled({0,0},{(float)w,(float)h},C(0x000000,130));
-    for(int i=3;i>=1;--i) dl->AddRectFilled(P(c,-i*3.f,-i*3.f+4),P(c,1006+i*3.f,588+i*3.f+4),C(0x000000,14),(14+i*3)*s);
-    card(c,0,0,1006,588,15,C(0x15181a),C(0x0b0d0e),C(0x2a2d2f));
-    card(c,8,8,990,572,12,C(0x24282b),C(0x0e1011),C(0x2b2e31));
+    for(int i=3;i>=1;--i) dl->AddRectFilled(P(c,-i*3.f,-i*3.f+4),P(c,DW+i*3.f,588+i*3.f+4),C(0x000000,14),(14+i*3)*s);
+    card(c,0,0,DW,588,15,C(0x15181a),C(0x0b0d0e),C(0x2a2d2f));
+    card(c,8,8,DW-16,572,12,C(0x24282b),C(0x0e1011),C(0x2b2e31));
     specks(c,clock);
 
     // ---- top bar
-    card(c,18,28,968,40,10,C(0x232526),C(0x17191a),C(0x303335));
+    card(c,18,28,DW-38,40,10,C(0x232526),C(0x17191a),C(0x303335));
     {   // brand mark: two slanted strokes (original artwork)
         ImVec2 a=P(c,35,61),b=P(c,43,36),d=P(c,46,36),e=P(c,39,61);
         dl->AddQuadFilled(P(c,36,58),P(c,44,37),P(c,47.5f,37),P(c,40,58),C(0xf2f2f2)); (void)a;(void)b;(void)d;(void)e;
@@ -130,7 +183,7 @@ inline bool menu(Runtime& r,int w,int h) {
     {
         std::string a=std::to_string(active)+" ACTIVE";
         float tw=width(c,regular,13.f,a.c_str());
-        float x0=503-(tw+13)*.5f;
+        float x0=DW*.5f-(tw+13)*.5f;
         circle(c,x0+2,48.5f,2.4f,C(0xe9eaeb),true);
         text(c,regular,13.f,x0+13,48.5f,C(0xb9bbbd),a.c_str());
     }
@@ -139,10 +192,10 @@ inline bool menu(Runtime& r,int w,int h) {
         std::string fps="FPS: "+std::to_string(r.fps);
         std::string v=std::string("VSync: ")+(vs<0?"n/a":vs?"On":"Off");
         float vw=width(c,regular,13.f,v.c_str());
-        text(c,regular,13.f,967,48.5f,C(0x8b8e91),v.c_str(),1);
-        text(c,regular,13.f,967-vw-9,48.5f,C(0x5f6265),".",1);
+        text(c,regular,13.f,DW-39,48.5f,C(0x8b8e91),v.c_str(),1);
+        text(c,regular,13.f,DW-39-vw-9,48.5f,C(0x5f6265),".",1);
         float fw=width(c,regular,9.5f,fps.c_str());
-        text(c,regular,13.f,967-vw-24,48.5f,C(0x8b8e91),fps.c_str(),1);
+        text(c,regular,13.f,DW-39-vw-24,48.5f,C(0x8b8e91),fps.c_str(),1);
         (void)fw;
     }
 
@@ -158,7 +211,7 @@ inline bool menu(Runtime& r,int w,int h) {
         auto col=sel?C(0xf2f2f2):mix(C(0x8d8f92),C(0xc8c9ca),hv);
         icon(c,iconId,45,cy,col);
         text(c,semi,14.8f,65,cy,col,label);
-        if(hover && click && page!=idx) { page=idx; search[0]=0; scroll=0; }
+        if(hover && click && page!=idx) { page=idx; search[0]=0; scroll=0; picked.clear(); drag.clear(); }
         return sel;
     };
     text(c,regular,11.8f,30,93.5f,C(0x5d6063),"Client categories");
@@ -225,8 +278,10 @@ inline bool menu(Runtime& r,int w,int h) {
             bool hit=row(c,m,click,listHot && !it->locked,y,it->name.c_str(),it->desc.c_str(),dt,it->id,alpha);
             toggle(c,it->id,967,y+27,it->on,dt,alpha);
             if(hit) {
-                if(r.manager->request(it->id,!it->on)) panel.change();
+                if(m.x>=P(c,925,0).x) { if(r.manager->request(it->id,!it->on)) panel.change(); }
+                else picked=(picked==it->id)?std::string():it->id;
             }
+            if(picked==it->id) dl->AddRect(P(c,259,y),P(c,979,y+54),C(0xdcdddf,90),9*s,0,stroke(c,1.f));
             y+=62;
         }
     } else if(page==6) {
@@ -266,6 +321,10 @@ inline bool menu(Runtime& r,int w,int h) {
         float th=visible*visible/content, ty=134+(-scroll/(content-visible))*(visible-th);
         dl->AddRectFilled(P(c,980,ty),P(c,984,ty+th),C(0x8b8e90,170),2*s);
     }
+    if(ext>kPanel-1.f && !picked.empty() && categoryPage) {
+        if(settingsPanel(r,c,m,click,997,picked,drag,dt)) panel.change();
+    }
+    if(!io.MouseDown[0]) drag.clear();
     ImGui::End();
     return stop;
 }
