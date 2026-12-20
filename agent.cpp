@@ -1,0 +1,103 @@
+#include <jni.h>
+#include <jvmti.h>
+#include <cstring>
+#include <mutex>
+#include <windows.h>
+#include <cstdio>
+#include "core.hpp"
+
+static Runtime state;
+static std::unique_ptr<modules::Manager> manager;
+static bool running;
+static std::mutex gate;
+static jfieldID active;
+static int report(int code,const char* message) {
+    wchar_t path[MAX_PATH];
+    auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",path,MAX_PATH);
+    if (n && n<MAX_PATH-32) {
+        wcscat(path,L"\\LocalClient");
+        CreateDirectoryW(path,nullptr);
+        wcscat(path,L"\\runtime.log");
+        if (auto f=_wfopen(path,L"a+")) {
+            fseek(f,0,SEEK_END);
+            if (ftell(f)>65536) f= _wfreopen(path,L"w",f);
+            if (f) { fprintf(f,"%llu %d %s\n",GetTickCount64(),code,message); fclose(f); }
+        }
+    }
+    return code;
+}
+static void JNICALL input(JNIEnv*,jclass,jint code) {
+    std::lock_guard<std::mutex> lock(gate);
+    if (running) sendInput(code);
+}
+static jint JNICALL tick(JNIEnv*,jclass,jboolean world,jint fps,jlong generation,jboolean focus,jboolean paused,jboolean screen,jint flags) {
+    std::lock_guard<std::mutex> lock(gate);
+    if (running) profileTick(state,false);
+    return running ? state.tick(world,fps,generation,focus,paused,screen,flags) : 0;
+}
+static jboolean JNICALL frame(JNIEnv*,jclass,jint w,jint h,jdouble x,jdouble y,jboolean down,jboolean open) {
+    std::lock_guard<std::mutex> lock(gate);
+    return running && draw(state,w,h,x,y,down,open);
+}
+static void JNICALL stop(JNIEnv* e,jclass c) {
+    std::lock_guard<std::mutex> lock(gate);
+    if (!running) return;
+    e->SetStaticBooleanField(c,active,false);
+    profileTick(state,true);
+    manager->shutdown();
+    manager.reset();
+    cleanup();
+    state={};
+    running=false;
+    report(0,"Stopped, resident");
+}
+extern "C" JNIEXPORT jint JNICALL Agent_OnAttach(JavaVM* vm,char* opts,void*) {
+    std::lock_guard<std::mutex> lock(gate);
+    if (!opts || strcmp(opts,"abi=4")) return report(1,"Invalid ABI option");
+    if (running) return report(2,"Already active");
+    JNIEnv* e=nullptr;
+    jvmtiEnv* ti=nullptr;
+    if (vm->GetEnv((void**)&e,JNI_VERSION_1_8) || vm->GetEnv((void**)&ti,JVMTI_VERSION_1_2))
+        return report(3,"Missing JNI or JVMTI");
+    jint count=0;
+    jclass* list=nullptr;
+    jclass bridge=nullptr;
+    int matches=0;
+    if (!ti->GetLoadedClasses(&count,&list)) {
+        for (int i=0;i<count;++i) {
+            char* sig=nullptr;
+            if (!ti->GetClassSignature(list[i],&sig,nullptr)) {
+                if (!strcmp(sig,"Llocal/Dispatch;")) { bridge=(jclass)e->NewLocalRef(list[i]); ++matches; }
+                ti->Deallocate((unsigned char*)sig);
+            }
+            e->DeleteLocalRef(list[i]);
+        }
+        ti->Deallocate((unsigned char*)list);
+    }
+    ti->DisposeEnvironment();
+    if (matches!=1 || !bridge) return report(4,"Expected exactly one Dispatch");
+    auto abi=e->GetStaticMethodID(bridge,"abi","()I");
+    int version=abi?e->CallStaticIntMethod(bridge,abi):0;
+    if (e->ExceptionCheck() || version!=4) { e->ExceptionClear(); return report(5,"Bridge ABI mismatch"); }
+    active=e->GetStaticFieldID(bridge,"active","Z");
+    JNINativeMethod methods[]={
+        {(char*)"input",(char*)"(I)V",(void*)input},
+        {(char*)"tick",(char*)"(ZIJZZZI)I",(void*)tick},
+        {(char*)"frame",(char*)"(IIDDZZ)Z",(void*)frame},
+        {(char*)"stop",(char*)"()V",(void*)stop}
+    };
+    if (!active || e->RegisterNatives(bridge,methods,4)) {
+        e->ExceptionClear();
+        return report(6,"Dispatch signature mismatch");
+    }
+    try {
+        manager=std::make_unique<modules::Manager>();
+        modules::registerModules(*manager);
+        state.manager=manager.get();
+    } catch (...) { manager.reset(); return report(7,"Invalid module catalog"); }
+    running=true;
+    e->SetStaticBooleanField(bridge,active,true);
+    e->DeleteLocalRef(bridge);
+    return report(0,"Running ABI 4");
+}
+

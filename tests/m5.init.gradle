@@ -1,0 +1,17 @@
+allprojects {
+    afterEvaluate {
+        if (name == 'fabric-bridge') {
+            sourceSets.main.java.srcDir rootProject.file('tests/m5')
+            processResources {
+                inputs.property("m5WalkCheck",true)
+                filesMatching('fabric.mod.json') {
+                    filter { line -> line.replace('"local.Bridge"', '"local.Bridge","local.WalkCheck"') }
+                }
+            }
+            tasks.named('runClient') {
+                jvmArgs '-Dclient.development=true','-Dclient.preview=true','-XX:+EnableDynamicAgentLoading'
+                args '--quickPlaySingleplayer','M5Test','--width','1100','--height','680'
+            }
+        }
+    }
+}

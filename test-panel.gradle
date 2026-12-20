@@ -1,0 +1,6 @@
+allprojects {
+    tasks.matching { it.name == 'runClient' }.configureEach {
+        jvmArgs '-Dclient.development=true','-XX:+EnableDynamicAgentLoading'
+        args '--quickPlaySingleplayer','PanelTest','--width','960','--height','600'
+    }
+}

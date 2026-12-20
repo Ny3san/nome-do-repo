@@ -1,0 +1,14 @@
+*.zip
+*.dll
+*.exe
+*.log
+.gradle/
+build/
+jdk21*/
+llvm-mingw*/
+run/
+dist/
+fabric-bridge/run/
+fabric-bridge/build/
+*.mp4
+frames/
