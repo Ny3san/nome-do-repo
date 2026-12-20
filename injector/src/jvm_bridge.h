@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <jni.h>
-#include <jvmti.h>
+#include <jvmti_stub.h>
 
 // Códigos de retorno para operações JVM Bridge
 enum class JvmBridgeError : int {

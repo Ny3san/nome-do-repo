@@ -18,7 +18,8 @@ $CxxFlags = @(
     "-Wall", "-Wextra",
     "-std=c++17",
     "-D_WIN32_WINNT=0x0601",
-    "-DUNICODE", "-D_UNICODE"
+    "-DUNICODE", "-D_UNICODE",
+    "-Iinclude"  # Adicionar diretório de headers local
 )
 
 $LinkFlags = @(
