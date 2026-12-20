@@ -58,7 +58,6 @@ inline void toggle(const Ctx& c,const std::string& id,float xr,float cy,bool on,
 inline bool pill(const Ctx& c,const ImVec2& m,bool click,float xr,float cy,float w,const char* label) {
     ImVec2 a=P(c,xr-w,cy-11),b=P(c,xr,cy+11);
     bool hover=inside(m,a,b);
-    if(click) fprintf(stderr,"[ui] pill '%s' click m=(%.0f,%.0f) box=(%.0f,%.0f)-(%.0f,%.0f) hover=%d\n",label,m.x,m.y,a.x,a.y,b.x,b.y,(int)hover);
     card(c,xr-w,cy-11,w,22,11,hover?C(0x46494c):C(0x3a3c3f),hover?C(0x3a3c3f):C(0x303234),C(0x4b4e51));
     text(c,semi,11.5f,xr-w*.5f,cy,C(0xe6e7e8),label,2);
     return hover && click;
@@ -221,7 +220,6 @@ inline bool menu(Runtime& r,int w,int h) {
     ImVec2 clipA=P(c,251,134),clipB=P(c,986,561);
     dl->PushClipRect(clipA,clipB,true);
     const bool listHot=inside(m,clipA,clipB);
-    if(click) fprintf(stderr,"[ui] click m=(%.0f,%.0f) page=%d listHot=%d clip=(%.0f,%.0f)-(%.0f,%.0f) win=%dx%d\n",m.x,m.y,page,(int)listHot,clipA.x,clipA.y,clipB.x,clipB.y,w,h);
     float y=147+scroll, content=0;
     auto heading=[&](const char* label,float yy) {
         text(c,regular,11.6f,263,yy+1,C(0x7d8083),label);
@@ -254,10 +252,10 @@ inline bool menu(Runtime& r,int w,int h) {
         card(c,790,y+13,170,28,14,C(0x26282a),C(0x202224),C(0x3c3f42));
         input(c,"##profile",panel.name,sizeof panel.name,"profile id",804,y+27,148,13.f,28);
         y+=62;
-        row(c,m,click,false,y,"Save profile","Write the current settings to the profile above",dt,"cfg1");
+        row(c,m,click,false,y,"Save profile",panel.noteActive()?panel.message.c_str():"Write the current settings to the profile above",dt,"cfg1");
         if(pill(c,m,click&&listHot,967,y+27,70,"Save")) panel.select(r,true);
         y+=62;
-        row(c,m,click,false,y,"Load profile","Replace the current settings with the saved profile",dt,"cfg2");
+        row(c,m,click,false,y,"Load profile",panel.noteActive()?panel.message.c_str():"Replace the current settings with the saved profile",dt,"cfg2");
         if(pill(c,m,click&&listHot,967,y+27,70,"Load")) panel.select(r,false);
         y+=62;
     } else if(page==7) {

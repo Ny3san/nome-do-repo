@@ -65,8 +65,17 @@ inline Json checked(const std::filesystem::path& p,const std::string& id) {
 inline void save(const modules::Manager& m,const std::string& id) {
     auto p=path(id);
     if(std::filesystem::exists(p)) {
-        auto old=checked(p,id);
-        if(old.at("schemaVersion")!=1) throw std::invalid_argument("Preserving unsupported schema");
+        try {
+            auto old=checked(p,id);
+            if(old.at("schemaVersion")!=1) throw std::invalid_argument("Preserving unsupported schema");
+        } catch(const Future&) { throw; }
+        catch(const std::invalid_argument& e) {
+            if(std::string(e.what())=="Preserving unsupported schema") throw;
+            // Stale profile (e.g. removed modules): keep a copy aside and overwrite.
+            auto stale=p; stale+=L".stale";
+            std::filesystem::copy_file(p,stale,std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::remove(p);
+        }
     }
     auto tmp=p; tmp+=L".tmp";
     auto data=encode(m,id).dump(2);

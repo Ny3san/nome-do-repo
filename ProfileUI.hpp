@@ -5,7 +5,8 @@ struct ProfileUI {
     std::string active="default", message="Ready";
     char name[33]="default";
     bool started=false,dirty=false,blocked=false;
-    Runtime::Clock::time_point deadline;
+    Runtime::Clock::time_point deadline,noteUntil;
+    bool noteActive() const { return Runtime::Clock::now()<noteUntil; }
     void change() {
         dirty=true;
         deadline=Runtime::Clock::now()+std::chrono::milliseconds(750);
@@ -17,6 +18,7 @@ struct ProfileUI {
         dirty=false;
     }
     void select(Runtime& r,bool write) {
+        noteUntil=Runtime::Clock::now()+std::chrono::seconds(5);
         try {
             std::string id=name;
             if(id!=active) flush(r);
