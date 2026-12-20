@@ -2,9 +2,11 @@
 #include <jni.h>
 #include <cstdio>
 
-// Forward declares para Fase 3-4 (akan linkadas)
+// Forward declares para Fases 3-6 (akan linkadas)
 struct JvmContext;
 struct ClassLoaderHandle;
+struct JarLoaderHandle;
+struct EntrypointHandle;
 
 extern "C" {
     // Fase 3
@@ -16,6 +18,17 @@ extern "C" {
     struct ClassLoaderHandle classloader_discover(struct JvmContext* jvm_ctx);
     bool classloader_validate(struct ClassLoaderHandle* loader);
     void classloader_cleanup(struct ClassLoaderHandle* loader);
+
+    // Fase 5
+    struct JarLoaderHandle jar_loader_attach(JNIEnv* env, jobject loader, const char* jar_path);
+    bool jar_loader_validate(JNIEnv* env, struct JarLoaderHandle* handle);
+    void jar_loader_cleanup(JNIEnv* env, struct JarLoaderHandle* handle);
+
+    // Fase 6
+    struct EntrypointHandle entrypoint_find(JNIEnv* env, jobject loader,
+        const char* class_name, const char* method_name, const char* method_signature);
+    int entrypoint_invoke(JNIEnv* env, struct EntrypointHandle* handle);
+    void entrypoint_cleanup(JNIEnv* env, struct EntrypointHandle* handle);
 }
 
 // Log para arquivo
