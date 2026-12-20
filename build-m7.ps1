@@ -25,7 +25,7 @@ llvm-strip --strip-debug -o "$out/stage/client-native.dll" "$out/client-native-d
 if ($LASTEXITCODE) { throw "Strip failed" }
 
 # 3. Tests built from the same sources
-clang++ -std=c++17 -static -O2 -DNDEBUG -Wall -Wextra -Werror Modules.cpp RegisterModules.cpp tests.cpp -o "$out/tests/core_tests.exe"
+clang++ -std=c++17 -static -O2 -DNDEBUG -Wall -Wextra -Werror "-I." Modules.cpp RegisterModules.cpp tests.cpp -o "$out/tests/core_tests.exe"
 if ($LASTEXITCODE) { throw "core tests build failed" }
 clang++ -std=c++17 -static -O2 -DNDEBUG "-I." Modules.cpp RegisterModules.cpp tests/profile_test.cpp -o "$out/tests/profile_tests.exe"
 if ($LASTEXITCODE) { throw "profile tests build failed" }
