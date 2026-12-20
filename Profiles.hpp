@@ -62,8 +62,7 @@ inline Json checked(const std::filesystem::path& p,const std::string& id) {
     decode(probe,j,id);
     return j;
 }
-inline void save(const modules::Manager& m,const std::string& id) {
-    auto p=path(id);
+inline void saveFile(const modules::Manager& m,std::filesystem::path p,const std::string& id) {
     if(std::filesystem::exists(p)) {
         try {
             auto old=checked(p,id);
@@ -92,25 +91,34 @@ inline void save(const modules::Manager& m,const std::string& id) {
         throw std::runtime_error("Profile replacement failed");
     fprintf(stderr,"[profiles] saved %s\n",id.c_str());
 }
-inline std::string load(modules::Manager& m,const std::string& id) {
-    auto p=path(id);
+inline void save(const modules::Manager& m,const std::string& id) { saveFile(m,path(id),id); }
+// Loads a profile file chosen by the user. The profile ID comes from the file itself.
+inline std::string loadFile(modules::Manager& m,std::filesystem::path p) {
     auto bak=p; bak+=L".bak";
     Json j;
     std::string status="Loaded ";
+    std::string id;
     try {
+        j=read(p);
+        id=j.at("profileId").get<std::string>();
         j=checked(p,id);
         if(read(p).at("schemaVersion")==0) status="Migrated ";
     } catch(const Future&) { throw; }
     catch(...) {
         if(!std::filesystem::exists(bak)) throw std::runtime_error("Missing or invalid profile");
+        id=read(bak).at("profileId").get<std::string>();
         j=checked(bak,id);
         auto bad=p; bad+=L".corrupt";
         if(std::filesystem::exists(p)) std::filesystem::rename(p,bad);
         status="Recovered ";
     }
     decode(m,j,id);
-    if(status!="Loaded ") save(m,id);
+    if(status!="Loaded ") saveFile(m,p,id);
     fprintf(stderr,"[profiles] %s%s\n",status.c_str(),id.c_str());
     return status+id;
+}
+inline std::string load(modules::Manager& m,const std::string& id) {
+    auto p=path(id);
+    return loadFile(m,p);
 }
 }

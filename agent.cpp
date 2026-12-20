@@ -35,6 +35,19 @@ static jint JNICALL tick(JNIEnv*,jclass,jboolean world,jint fps,jlong generation
     if (running) profileTick(state,false);
     return running ? state.tick(world,fps,generation,focus,paused,screen,flags) : 0;
 }
+// [ esp mask, range, colour chest, hopper, shulker, spawner ]
+static jintArray JNICALL overlay(JNIEnv* e,jclass) {
+    std::lock_guard<std::mutex> lock(gate);
+    jint data[6]={0,0,0,0,0,0};
+    if (running) {
+        data[0]=(jint)state.output.esp;
+        data[1]=(jint)state.output.espRange;
+        for (int k=0;k<4;++k) data[2+k]=(jint)state.output.espColor[k];
+    }
+    jintArray array=e->NewIntArray(6);
+    if (array) e->SetIntArrayRegion(array,0,6,data);
+    return array;
+}
 static jboolean JNICALL frame(JNIEnv*,jclass,jint w,jint h,jdouble x,jdouble y,jboolean down,jboolean open) {
     std::lock_guard<std::mutex> lock(gate);
     return running && draw(state,w,h,x,y,down,open);
@@ -53,7 +66,7 @@ static void JNICALL stop(JNIEnv* e,jclass c) {
 }
 extern "C" JNIEXPORT jint JNICALL Agent_OnAttach(JavaVM* vm,char* opts,void*) {
     std::lock_guard<std::mutex> lock(gate);
-    if (!opts || strcmp(opts,"abi=4")) return report(1,"Invalid ABI option");
+    if (!opts || strcmp(opts,"abi=5")) return report(1,"Invalid ABI option");
     if (running) return report(2,"Already active");
     JNIEnv* e=nullptr;
     jvmtiEnv* ti=nullptr;
@@ -78,15 +91,16 @@ extern "C" JNIEXPORT jint JNICALL Agent_OnAttach(JavaVM* vm,char* opts,void*) {
     if (matches!=1 || !bridge) return report(4,"Expected exactly one Dispatch");
     auto abi=e->GetStaticMethodID(bridge,"abi","()I");
     int version=abi?e->CallStaticIntMethod(bridge,abi):0;
-    if (e->ExceptionCheck() || version!=4) { e->ExceptionClear(); return report(5,"Bridge ABI mismatch"); }
+    if (e->ExceptionCheck() || version!=5) { e->ExceptionClear(); return report(5,"Bridge ABI mismatch"); }
     active=e->GetStaticFieldID(bridge,"active","Z");
     JNINativeMethod methods[]={
         {(char*)"input",(char*)"(I)V",(void*)input},
         {(char*)"tick",(char*)"(ZIJZZZI)I",(void*)tick},
         {(char*)"frame",(char*)"(IIDDZZ)Z",(void*)frame},
-        {(char*)"stop",(char*)"()V",(void*)stop}
+        {(char*)"stop",(char*)"()V",(void*)stop},
+        {(char*)"overlay",(char*)"()[I",(void*)overlay}
     };
-    if (!active || e->RegisterNatives(bridge,methods,4)) {
+    if (!active || e->RegisterNatives(bridge,methods,5)) {
         e->ExceptionClear();
         return report(6,"Dispatch signature mismatch");
     }
@@ -98,6 +112,6 @@ extern "C" JNIEXPORT jint JNICALL Agent_OnAttach(JavaVM* vm,char* opts,void*) {
     running=true;
     e->SetStaticBooleanField(bridge,active,true);
     e->DeleteLocalRef(bridge);
-    return report(0,"Running ABI 4");
+    return report(0,"Running ABI 5");
 }
 

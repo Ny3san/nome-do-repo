@@ -12,7 +12,7 @@ Check ([BitConverter]::ToUInt16($b,$pe+24) -eq 0x20B) "DLL is PE32+"
 $exp = & llvm-objdump -p $dll | Out-String
 Check ($exp -match 'Agent_OnAttach') "export Agent_OnAttach"
 $dep = [regex]::Matches($exp,'DLL Name: (\S+)') | ForEach-Object { $_.Groups[1].Value.ToLower() }
-$allowed='kernel32.dll','opengl32.dll','msvcrt.dll','api-ms-win-crt','user32.dll','advapi32.dll','shell32.dll','ole32.dll','gdi32.dll','ws2_32.dll','shlwapi.dll','bcrypt.dll','ntdll.dll'
+$allowed='kernel32.dll','opengl32.dll','msvcrt.dll','api-ms-win-crt','user32.dll','advapi32.dll','shell32.dll','ole32.dll','comdlg32.dll','windowscodecs.dll','gdi32.dll','ws2_32.dll','shlwapi.dll','bcrypt.dll','ntdll.dll'
 $bad=$dep | Where-Object { $d=$_; -not ($allowed | Where-Object { $d.StartsWith($_) }) }
 Check (-not $bad) "dependencies only system DLLs ($($dep -join ', '))"
 Check (-not ($exp -match 'libstdc\+\+|libgcc|libwinpthread')) "no MinGW runtime DLL dependency"

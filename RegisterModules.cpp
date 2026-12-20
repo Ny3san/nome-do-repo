@@ -1,8 +1,9 @@
 #include "Modules.hpp"
+#include "Esp.hpp"
 namespace modules {
-// Production registry: intentionally empty. Add modules with explicit calls,
-// for example:  manager.add(spec, create<MyModule>);  before seal().
+// Production registry. Add modules with explicit calls before seal().
 void registerModules(Manager& manager) {
+    esp::add(manager);
     manager.seal();
 }
 }

@@ -32,6 +32,9 @@ struct Spec {
 struct Output {
     bool hud=false, alerts=false, sprint=false;
     int gamma=-1;
+    // Outline overlays. Kinds: 0 chest, 1 hopper, 2 shulker, 3 spawner.
+    unsigned esp=0, espRange=0;
+    unsigned espColor[4]={0,0,0,0};   // ARGB
 };
 struct Context { Tick revision; const Values& values; Output& out; };
 struct IModule {

@@ -18,7 +18,7 @@ $g=$LASTEXITCODE; $env:JAVA_HOME=$saved
 if ($g -ne 0) { Get-Content "$out/gradle.log" -Tail 25; throw "Gradle build failed ($g)" }
 
 # 2. Native release DLL (-O2, no debug asserts) + separate symbols
-clang++ -std=c++17 -shared -static -O2 -DNDEBUG -g -Wall "-I$jdk\include" "-I$jdk\include\win32" "-I$i" Modules.cpp RegisterModules.cpp agent.cpp render.cpp $i/imgui.cpp $i/imgui_draw.cpp $i/imgui_widgets.cpp $i/imgui_tables.cpp $i/backends/imgui_impl_opengl3.cpp -lopengl32 -o "$out/client-native-debug.dll"
+clang++ -std=c++17 -shared -static -O2 -DNDEBUG -g -Wall "-I$jdk\include" "-I$jdk\include\win32" "-I$i" Modules.cpp RegisterModules.cpp agent.cpp render.cpp $i/imgui.cpp $i/imgui_draw.cpp $i/imgui_widgets.cpp $i/imgui_tables.cpp $i/backends/imgui_impl_opengl3.cpp -lopengl32 -lcomdlg32 -lwindowscodecs -lole32 -luuid -o "$out/client-native-debug.dll"
 if ($LASTEXITCODE) { throw "Native build failed" }
 llvm-objcopy --only-keep-debug "$out/client-native-debug.dll" "$out/client-native.pdb.sym"
 llvm-strip --strip-debug -o "$out/stage/client-native.dll" "$out/client-native-debug.dll"

@@ -94,11 +94,12 @@ public class Bridge implements ClientModInitializer {
             wasActive=true;
             if ((key && !held) || preview) {
                 if (mc.screen instanceof Menu) mc.setScreen(null);
-                else if (mc.screen==null && mc.level!=null) mc.setScreen(new Menu());
+                else if (mc.screen==null) mc.setScreen(new Menu());
             }
             held=key;
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> { if (Dispatch.active) stop(mc); });
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> Overlay.render(ctx));
     }
     public static void draw() {
         if (!Dispatch.active) return;

@@ -17,7 +17,7 @@ target_link_libraries(client_bridge PRIVATE JNI::JNI client_core)
 add_library(client_render STATIC render.cpp ${i}/imgui.cpp ${i}/imgui_draw.cpp
  ${i}/imgui_widgets.cpp ${i}/imgui_tables.cpp ${i}/backends/imgui_impl_opengl3.cpp)
 target_include_directories(client_render PRIVATE ${i})
-target_link_libraries(client_render PUBLIC client_core opengl32)
+target_link_libraries(client_render PUBLIC client_core opengl32 comdlg32 windowscodecs ole32 uuid)
 add_library(client_native SHARED $<TARGET_OBJECTS:client_bridge>)
 set_target_properties(client_native PROPERTIES PREFIX "" OUTPUT_NAME client-native)
 target_link_libraries(client_native PRIVATE client_render client_core)

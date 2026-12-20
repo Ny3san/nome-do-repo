@@ -15,7 +15,7 @@ public class Attach {
         try {
             if (!"true".equals(vm.getSystemProperties().getProperty("client.development")))
                 throw new IllegalStateException("Launch test JVM with -Dclient.development=true");
-            vm.loadAgentPath(dll.toString(), "abi=4");
+            vm.loadAgentPath(dll.toString(), "abi=5");
             System.out.println("Agent accepted");
         } finally { vm.detach(); }
     }
