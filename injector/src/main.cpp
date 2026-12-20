@@ -1,4 +1,5 @@
 #include "process_finder.h"
+#include "dll_injector.h"
 #include <iostream>
 #include <iomanip>
 #include <cstring>
@@ -87,6 +88,65 @@ void cmd_find(const std::string& hint) {
     }
 }
 
+void cmd_inject(const std::string& pid_str, const std::string& dll_path) {
+    std::cout << "\n[*] Fase 2: Carregamento de DLL Nativa\n";
+
+    // Parse PID
+    DWORD pid = 0;
+    try {
+        pid = std::stoul(pid_str);
+    } catch (...) {
+        std::cout << "[!] PID invalido: " << pid_str << "\n";
+        return;
+    }
+
+    std::cout << "[*] Parametros:\n"
+              << "    PID: " << pid << "\n"
+              << "    DLL: " << dll_path << "\n";
+
+    // Fase 1: Validar que processo alvo existe e eh x64
+    std::cout << "\n[*] Validando processo alvo...\n";
+
+    if (!process_finder_is_x64(pid)) {
+        std::cout << "[!] Processo nao eh x64\n";
+        return;
+    }
+    std::cout << "[+] Processo eh x64\n";
+
+    if (!process_finder_has_jvm_dll(pid)) {
+        std::cout << "[!] Processo nao tem jvm.dll (nao eh Java?)\n";
+        return;
+    }
+    std::cout << "[+] Processo tem jvm.dll\n";
+
+    // Fase 2: Injetar DLL
+    std::cout << "\n[*] Injetando DLL...\n";
+
+    DllInjectorResult result = dll_injector_load(pid, dll_path, 5000);
+
+    std::cout << "[*] Resultado: 0x" << std::hex << result.error << std::dec << "\n"
+              << "[*] Mensagem: " << result.error_msg << "\n";
+
+    if (result.error == DI_OK) {
+        std::cout << "[+] DLL injetada com sucesso!\n"
+                  << "[+] Handle remoto: 0x" << std::hex << (uintptr_t)result.remote_handle << std::dec << "\n";
+    } else {
+        std::cout << "[!] Falha na injecao\n";
+
+        // Tentar com privilegios minimos como fallback
+        if (result.error == DI_ACCESS_DENIED) {
+            std::cout << "\n[*] Tentando com privilegios minimos...\n";
+            DllInjectorResult result2 = dll_injector_load_minimal_privileges(pid, dll_path, 5000);
+            std::cout << "[*] Resultado: 0x" << std::hex << result2.error << std::dec << "\n"
+                      << "[*] Mensagem: " << result2.error_msg << "\n";
+
+            if (result2.error == DI_OK) {
+                std::cout << "[+] Sucesso com privilegios minimos!\n";
+            }
+        }
+    }
+}
+
 void cmd_test() {
     std::cout << "\n[*] Rodando testes de descoberta de processo...\n";
 
@@ -149,9 +209,11 @@ int main(int argc, char* argv[]) {
     else if (cmd == "--inject") {
         if (argc < 4) {
             std::cout << "[!] Faltou argumento: injector.exe --inject <pid> <dll_path>\n";
+            std::cout << "\nExemplo:\n"
+                      << "  injector.exe --inject 12345 C:\\client-native.dll\n";
             return 1;
         }
-        std::cout << "[*] --inject não implementado ainda (Fase 2)\n";
+        cmd_inject(argv[2], argv[3]);
         return 0;
     }
     else {

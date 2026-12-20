@@ -64,6 +64,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM dll_injector.obj
+echo   - compilando dll_injector.cpp...
+cl.exe %CL_FLAGS% /c dll_injector.cpp /Fo..\Release\ 2>&1
+if errorlevel 1 (
+    echo [!] Erro ao compilar dll_injector.cpp
+    exit /b 1
+)
+
 REM main.obj
 echo   - compilando main.cpp...
 cl.exe %CL_FLAGS% /c main.cpp /Fo..\Release\ 2>&1
@@ -76,6 +84,7 @@ REM Linker - injector.exe
 echo   - linkando injector.exe...
 link.exe %LINK_FLAGS% /OUT:..\Release\injector.exe ^
     ..\Release\process_finder.obj ^
+    ..\Release\dll_injector.obj ^
     ..\Release\main.obj ^
     kernel32.lib user32.lib advapi32.lib psapi.lib ^
     2>&1

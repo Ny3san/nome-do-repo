@@ -23,10 +23,11 @@ endif()
 message(STATUS "Buildando injector para x64")
 message(STATUS "Configuration: ${CMAKE_BUILD_TYPE}")
 
-# Executável principal
+# Executável principal (Fase 1 + Fase 2)
 add_executable(injector.exe
     src/main.cpp
     src/process_finder.cpp
+    src/dll_injector.cpp
 )
 
 target_include_directories(injector.exe PRIVATE
@@ -78,6 +79,34 @@ target_compile_definitions(process_finder_test PRIVATE
 
 set_target_properties(process_finder_test PROPERTIES
     OUTPUT_NAME "process_finder_test"
+    SUFFIX ".exe"
+)
+
+# Target de testes - Fase 2
+add_executable(dll_injector_test
+    src/process_finder.cpp
+    src/dll_injector.cpp
+    src/dll_injector_test.cpp
+)
+
+target_include_directories(dll_injector_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(dll_injector_test
+    kernel32.lib
+    user32.lib
+    psapi.lib
+)
+
+target_compile_definitions(dll_injector_test PRIVATE
+    _WIN32_WINNT=0x0601
+    UNICODE
+    _UNICODE
+)
+
+set_target_properties(dll_injector_test PROPERTIES
+    OUTPUT_NAME "dll_injector_test"
     SUFFIX ".exe"
 )
 
