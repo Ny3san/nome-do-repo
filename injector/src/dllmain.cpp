@@ -1,23 +1,90 @@
 #include <windows.h>
+#include <jni.h>
+#include <cstdio>
 
-// Entry point da DLL nativa — versão simples para teste
+// Forward declares para Fase 3-4 (akan linkadas)
+struct JvmContext;
+struct ClassLoaderHandle;
+
+extern "C" {
+    // Fase 3
+    struct JvmContext jvm_bridge_init();
+    int jvm_bridge_attach_thread(struct JvmContext* ctx);
+    int jvm_bridge_detach_thread(struct JvmContext* ctx);
+
+    // Fase 4
+    struct ClassLoaderHandle classloader_discover(struct JvmContext* jvm_ctx);
+    bool classloader_validate(struct ClassLoaderHandle* loader);
+    void classloader_cleanup(struct ClassLoaderHandle* loader);
+}
+
+// Log para arquivo
+void log_event(const char* event) {
+    FILE* f = fopen("C:\Users\user\AppData\Local\Temp\\injector_log.txt", "a");
+    if (f) {
+        fprintf(f, "[LOG] %s\n", event);
+        fflush(f);
+        fclose(f);
+    }
+}
+
+// Mostrar feedback pop-up + log
+void show_popup(const char* title, const char* msg) {
+    char fullMsg[512];
+    sprintf_s(fullMsg, sizeof(fullMsg), "%s", msg);
+    log_event(fullMsg);
+    MessageBoxA(nullptr, msg, title, MB_ICONINFORMATION | MB_OK);
+}
+
+// Entry point com Fases 3-4
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
     switch (fdwReason) {
         case DLL_PROCESS_ATTACH: {
-            // A DLL foi injetada no processo Minecraft
-            // TODO: Fases 3-6 serão integradas aqui
-            // Por enquanto, apenas retornar sucesso para validar injeção
+            show_popup("Injector", "[✓] DLL Injetada!\nFase 3-4 iniciando...");
 
-            // Próximo: Chamar jvm_bridge_init() aqui
-            // Depois: classloader_discover()
-            // Depois: jar_loader_attach()
-            // Depois: entrypoint_invoke()
+            // ===== FASE 3: JVM BRIDGE =====
+            show_popup("Fase 3", "Obtendo JVM...");
+            JvmContext jvm_ctx = jvm_bridge_init();
+
+            if (!jvm_ctx.vm) {
+                show_popup("ERRO", "JVM nao obtida");
+                return FALSE;
+            }
+
+            show_popup("Fase 3", "Anexando thread...");
+            if (jvm_bridge_attach_thread(&jvm_ctx) != 0) {
+                show_popup("ERRO", "Falha ao anexar");
+                return FALSE;
+            }
+
+            show_popup("Fase 3", "[✓] JVM Bridge OK!");
+
+            // ===== FASE 4: CLASSLOADER =====
+            show_popup("Fase 4", "Descobrindo ClassLoader...");
+            ClassLoaderHandle loader = classloader_discover(&jvm_ctx);
+
+            if (!loader.loader) {
+                show_popup("ERRO", "ClassLoader nao encontrado");
+                jvm_bridge_detach_thread(&jvm_ctx);
+                return FALSE;
+            }
+
+            show_popup("Fase 4", "Validando ClassLoader...");
+            if (!classloader_validate(&loader)) {
+                show_popup("AVISO", "ClassLoader nao validado");
+            } else {
+                show_popup("Fase 4", "[✓] ClassLoader OK!");
+            }
+
+            classloader_cleanup(&loader);
+            jvm_bridge_detach_thread(&jvm_ctx);
+
+            show_popup("SUCESSO!", "Fases 3-4 completas!\nProximo: Fase 5");
 
             return TRUE;
         }
 
         case DLL_PROCESS_DETACH: {
-            // Limpeza
             return TRUE;
         }
 
@@ -27,3 +94,4 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
             return TRUE;
     }
 }
+
