@@ -1,12 +1,16 @@
-// fabric_inject.cpp — Native injection pipeline for fabric-bridge at runtime.
-// Phase 1: JVM/JVMTI capabilities
-// Phase 2: KnotClassLoader discovery
-// Phase 3: attach JAR to KnotClassLoader + load Bootstrap on Knot
-// Phase 4: confirm JAR attachment via Bootstrap.addJar (fallbacks)
-// Phase 5: load Dispatch/ClassTransformer/Bridge on Knot, ABI + RegisterNatives
-// Phase 6: retransform the loaded Window.updateDisplay class via JVMTI
-// Phase 7: activate native runtime (Manager + Dispatch.active)
-// Phase 8: schedule Bootstrap.start() on the Minecraft client thread
+// fabric_inject.cpp - Native injection pipeline for Minecraft Java 1.21.11 vanilla.
+// The bridge JAR is standalone (no Fabric Loader / KnotClassLoader / Fabric API).
+//
+// Phase 1: JVM discovery + JVMTI capabilities (retransform + class hook)
+// Phase 2: locate the ClassLoader that loaded Minecraft / Window (vanilla AppClassLoader)
+// Phase 3: attach the bridge JAR with JVMTI AddToSystemClassLoaderSearch (or URLClassLoader fallback)
+//          and load local.Bootstrap through the game ClassLoader
+// Phase 4: confirm JAR visibility via Bootstrap.addJar (URLClassLoader/ucp fallbacks)
+// Phase 5: load Dispatch/ClassTransformer/Bridge through the same ClassLoader, validate ABI and
+//          register native methods
+// Phase 6: retransform Window.updateDisplay (named or obfuscated, found by ASM fingerprint)
+// Phase 7: activate the native runtime (Manager + Dispatch.active)
+// Phase 8: run Bootstrap.start(loader) to validate the bridge side
 
 #include "fabric_inject.h"
 #include <cstdio>
@@ -85,15 +89,25 @@ void inject_log_phase(int phase_num, const char* phase_name, int rc, const char*
     write_runtime_line(line);
 }
 
+void inject_log_event(const char* phase_name, int rc, const char* detail) {
+    char clean[768];
+    sanitize_detail(detail, clean, sizeof(clean));
+    char line[1100];
+    snprintf(line, sizeof(line),
+             "%llu [NATIVE] phase=%s rc=%d detail=%s",
+             (unsigned long long)GetTickCount64(), phase_name, rc, clean);
+    write_runtime_line(line);
+}
+
 // ── JNI helpers ──────────────────────────────────────────────────────────────
 
 static bool has_exception(JNIEnv* env) {
     return env && env->ExceptionCheck() == JNI_TRUE;
 }
 
-static std::string exception_string(JNIEnv* env) {
+static std::string exception_string(JNIEnv* env, bool describe = true) {
     if (!env || !env->ExceptionCheck()) return "";
-    env->ExceptionDescribe();
+    if (describe) env->ExceptionDescribe();
     jthrowable ex = env->ExceptionOccurred();
     env->ExceptionClear();
     std::string out = "java-exception";
@@ -158,7 +172,52 @@ static jfieldID lookup_field(JNIEnv* env, jclass cls, const char* name, const ch
     return id;
 }
 
-// ── ClassFileLoadHook — delegates bytecode transformation to Java ────────────
+static std::string loader_class_name(JNIEnv* env, jobject loader) {
+    if (!loader) return "bootstrap";
+    std::string result = "unknown";
+    jclass objCls = env->GetObjectClass(loader);
+    jclass classCls = env->FindClass("java/lang/Class");
+    if (objCls && classCls && !has_exception(env)) {
+        jmethodID getName = env->GetMethodID(classCls, "getName", "()Ljava/lang/String;");
+        if (getName && !has_exception(env)) {
+            auto str = (jstring)env->CallObjectMethod(objCls, getName);
+            if (!has_exception(env) && str) {
+                const char* utf = env->GetStringUTFChars(str, nullptr);
+                if (utf) {
+                    result = utf;
+                    env->ReleaseStringUTFChars(str, utf);
+                }
+                env->DeleteLocalRef(str);
+            }
+            if (has_exception(env)) exception_string(env, false);
+        } else if (has_exception(env)) {
+            exception_string(env, false);
+        }
+    } else if (has_exception(env)) {
+        exception_string(env, false);
+    }
+    if (objCls) env->DeleteLocalRef(objCls);
+    if (classCls) env->DeleteLocalRef(classCls);
+    return result;
+}
+
+static jclass load_class_through(JNIEnv* env, jobject loader, jmethodID loadClass,
+                                 const char* name, std::string* error) {
+    jstring jname = env->NewStringUTF(name);
+    if (!jname) {
+        if (error) *error = "NewStringUTF failed";
+        return nullptr;
+    }
+    auto cls = (jclass)env->CallObjectMethod(loader, loadClass, jname);
+    env->DeleteLocalRef(jname);
+    if (has_exception(env) || !cls) {
+        if (error) *error = has_exception(env) ? exception_string(env) : "null class";
+        return nullptr;
+    }
+    return cls;
+}
+
+// ── ClassFileLoadHook - delegates bytecode transformation to Java ────────────
 
 static jclass     g_transformer = nullptr;
 static jmethodID  g_transform   = nullptr;
@@ -189,13 +248,13 @@ static void JNICALL classFileLoadHook(
 
     jbyteArray input = env->NewByteArray(class_data_len);
     if (!input) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         set_hook_error(89, ("NewByteArray: " + e).c_str());
         return;
     }
     env->SetByteArrayRegion(input, 0, class_data_len, (const jbyte*)class_data);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         env->DeleteLocalRef(input);
         set_hook_error(93, ("SetByteArrayRegion: " + e).c_str());
         return;
@@ -204,7 +263,7 @@ static void JNICALL classFileLoadHook(
     auto output = (jbyteArray)env->CallStaticObjectMethod(g_transformer, g_transform, input);
     env->DeleteLocalRef(input);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         set_hook_error(90, ("ClassTransformer exception: " + e).c_str());
         return;
     }
@@ -215,7 +274,7 @@ static void JNICALL classFileLoadHook(
 
     jint len = env->GetArrayLength(output);
     if (has_exception(env) || len <= 0) {
-        std::string e = has_exception(env) ? exception_string(env) : "empty";
+        std::string e = has_exception(env) ? exception_string(env, false) : "empty";
         env->DeleteLocalRef(output);
         set_hook_error(91, ("invalid transformed array: " + e).c_str());
         return;
@@ -232,7 +291,7 @@ static void JNICALL classFileLoadHook(
     env->GetByteArrayRegion(output, 0, len, (jbyte*)buf);
     env->DeleteLocalRef(output);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         jvmti->Deallocate(buf);
         set_hook_error(94, ("GetByteArrayRegion: " + e).c_str());
         return;
@@ -244,7 +303,7 @@ static void JNICALL classFileLoadHook(
     snprintf(g_hook_detail, sizeof(g_hook_detail), "transformed_bytes=%d", (int)len);
 }
 
-// ── Phase 1 — JVM discovery + JVMTI capabilities ────────────────────────────
+// ── Phase 1 - JVM discovery + JVMTI capabilities ─────────────────────────────
 
 typedef jint (JNICALL *GetCreatedJavaVMsFn)(JavaVM**, jsize, jsize*);
 
@@ -311,404 +370,368 @@ static int phase1_jvm(InjectContext* ctx) {
     return 0;
 }
 
-// ── Phase 2 — Find KnotClassLoader instance ──────────────────────────────────
+// ── Phase 2 - Find the ClassLoader that loaded Minecraft / Window ────────────
 
-static int phase2_find_knot(InjectContext* ctx) {
+static bool is_anchor_signature(const char* sig) {
+    if (!sig) return false;
+    return strcmp(sig, "Lcom/mojang/blaze3d/platform/Window;") == 0
+        || strcmp(sig, "Lfyk;") == 0
+        || strcmp(sig, "Lnet/minecraft/class_1041;") == 0
+        || strcmp(sig, "Lnet/minecraft/client/Minecraft;") == 0
+        || strcmp(sig, "Lgfj;") == 0;
+}
+
+static int phase2_find_loader(InjectContext* ctx) {
     JNIEnv*   env   = ctx->env;
     jvmtiEnv* jvmti = ctx->jvmti;
-    const char* via = nullptr;
+    std::string via;
 
-    for (int attempt = 0; attempt < 60 && !ctx->knot_loader; ++attempt) {
-        jclass knot_cls = find_loaded_class(env, jvmti,
-                "Lnet/fabricmc/loader/impl/launch/knot/KnotClassLoader;");
-        jclass fabric_cls = find_loaded_class(env, jvmti,
-                "Lnet/fabricmc/loader/impl/FabricLoaderImpl;");
-
-        // Strategy A: FabricLoaderImpl is loaded by the KnotClassLoader
-        if (knot_cls && fabric_cls) {
-            jclass clsClass = env->FindClass("java/lang/Class");
-            if (clsClass) {
-                jmethodID getCL = env->GetMethodID(clsClass, "getClassLoader",
-                                                   "()Ljava/lang/ClassLoader;");
-                if (getCL && !has_exception(env)) {
-                    jobject loader = env->CallObjectMethod(fabric_cls, getCL);
-                    if (has_exception(env)) {
-                        exception_string(env);
-                    } else if (loader && env->IsInstanceOf(loader, knot_cls)) {
-                        ctx->knot_loader = env->NewGlobalRef(loader);
-                        if (ctx->knot_loader) via = "FabricLoaderImpl";
-                    }
-                    if (loader) env->DeleteLocalRef(loader);
-                } else if (has_exception(env)) {
-                    exception_string(env);
-                }
-                env->DeleteLocalRef(clsClass);
-            } else if (has_exception(env)) {
-                exception_string(env);
-            }
-        }
-
-        // Strategy B: any loaded class whose ClassLoader is a KnotClassLoader
-        if (!ctx->knot_loader && knot_cls) {
-            jclass classCls = env->FindClass("java/lang/Class");
-            jmethodID getCL = (classCls && !has_exception(env))
-                    ? env->GetMethodID(classCls, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
-            if (has_exception(env)) exception_string(env);
-            if (getCL) {
-                jint loaded_count = 0;
-                jclass* loaded = nullptr;
-                if (jvmti->GetLoadedClasses(&loaded_count, &loaded) == JVMTI_ERROR_NONE) {
-                    for (jint i = 0; i < loaded_count; ++i) {
-                        if (!ctx->knot_loader) {
-                            jobject loader = env->CallObjectMethod(loaded[i], getCL);
-                            if (has_exception(env)) {
-                                env->ExceptionClear();
-                            } else if (loader && env->IsInstanceOf(loader, knot_cls)) {
-                                ctx->knot_loader = env->NewGlobalRef(loader);
-                                if (ctx->knot_loader) via = "loaded_class_loader";
-                            }
-                            if (loader) env->DeleteLocalRef(loader);
-                        }
-                        env->DeleteLocalRef(loaded[i]);
-                    }
-                    jvmti->Deallocate((unsigned char*)loaded);
-                }
-            }
-            if (classCls) env->DeleteLocalRef(classCls);
-        }
-
-        // Strategy C: thread context classloader
-        if (!ctx->knot_loader && knot_cls) {
-            jthread* threads = nullptr;
-            jint thread_count = 0;
-            if (jvmti->GetAllThreads(&thread_count, &threads) == JVMTI_ERROR_NONE) {
-                jclass thrCls = env->FindClass("java/lang/Thread");
-                if (thrCls) {
-                    jmethodID getCtx = env->GetMethodID(thrCls, "getContextClassLoader",
-                                                        "()Ljava/lang/ClassLoader;");
-                    if (getCtx && !has_exception(env)) {
-                        for (jint t = 0; t < thread_count && !ctx->knot_loader; ++t) {
-                            jobject cl = env->CallObjectMethod(threads[t], getCtx);
-                            if (has_exception(env)) {
-                                env->ExceptionClear();
-                            } else if (cl && env->IsInstanceOf(cl, knot_cls)) {
-                                ctx->knot_loader = env->NewGlobalRef(cl);
-                                if (ctx->knot_loader) via = "thread_context";
-                            }
-                            if (cl) env->DeleteLocalRef(cl);
-                        }
-                    } else if (has_exception(env)) {
-                        env->ExceptionClear();
-                    }
-                    env->DeleteLocalRef(thrCls);
-                } else if (has_exception(env)) {
-                    env->ExceptionClear();
-                }
-                for (jint t = 0; t < thread_count; ++t) env->DeleteLocalRef(threads[t]);
-                jvmti->Deallocate((unsigned char*)threads);
-            }
-        }
-
-        if (knot_cls) env->DeleteLocalRef(knot_cls);
-        if (fabric_cls) env->DeleteLocalRef(fabric_cls);
-
-        if (!ctx->knot_loader)
+    for (int attempt = 0; attempt < 60 && !ctx->game_loader; ++attempt) {
+        jint count = 0;
+        jclass* classes = nullptr;
+        if (jvmti->GetLoadedClasses(&count, &classes) != JVMTI_ERROR_NONE) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            continue;
+        }
+        jclass classCls = env->FindClass("java/lang/Class");
+        jmethodID getCL = (classCls && !has_exception(env))
+                ? env->GetMethodID(classCls, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+        if (has_exception(env)) exception_string(env, false);
+        if (getCL) {
+            for (jint i = 0; i < count && !ctx->game_loader; ++i) {
+                char* sig = nullptr;
+                if (jvmti->GetClassSignature(classes[i], &sig, nullptr) == JVMTI_ERROR_NONE && sig) {
+                    if (is_anchor_signature(sig)) {
+                        jobject loader = env->CallObjectMethod(classes[i], getCL);
+                        if (has_exception(env)) {
+                            exception_string(env, false);
+                        } else if (loader) {
+                            jobject global = env->NewGlobalRef(loader);
+                            if (global) {
+                                ctx->game_loader = global;
+                                via = sig;
+                            }
+                            env->DeleteLocalRef(loader);
+                        }
+                    }
+                    jvmti->Deallocate((unsigned char*)sig);
+                }
+                env->DeleteLocalRef(classes[i]);
+            }
+        } else {
+            for (jint i = 0; i < count; ++i) env->DeleteLocalRef(classes[i]);
+        }
+        if (classCls) env->DeleteLocalRef(classCls);
+        jvmti->Deallocate((unsigned char*)classes);
+        if (!ctx->game_loader) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
     }
 
-    if (!ctx->knot_loader) {
-        inject_log_phase(2, "KNOT_DISCOVERY", 20,
-                         "KnotClassLoader not found after 30s");
+    if (!ctx->game_loader) {
+        jclass classCls = env->FindClass("java/lang/ClassLoader");
+        jmethodID getSystem = (classCls && !has_exception(env))
+                ? env->GetStaticMethodID(classCls, "getSystemClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+        if (has_exception(env)) exception_string(env, false);
+        if (getSystem) {
+            jobject sys = env->CallStaticObjectMethod(classCls, getSystem);
+            if (has_exception(env)) exception_string(env, false);
+            else if (sys) {
+                ctx->game_loader = env->NewGlobalRef(sys);
+                if (ctx->game_loader) via = "ClassLoader.getSystemClassLoader";
+                env->DeleteLocalRef(sys);
+            }
+        }
+        if (classCls) env->DeleteLocalRef(classCls);
+    }
+
+    if (!ctx->game_loader) {
+        inject_log_phase(2, "LOADER_DISCOVERY", 20,
+                         "Minecraft/Window class loader not found after 30s");
         return 20;
     }
-    char detail[160];
-    snprintf(detail, sizeof(detail), "loader=KnotClassLoader via=%s", via ? via : "unknown");
-    inject_log_phase(2, "KNOT_DISCOVERY", 0, detail);
+
+    std::string cls = loader_class_name(env, ctx->game_loader);
+    char detail[320];
+    snprintf(detail, sizeof(detail), "loader=%s via=%s",
+             cls.c_str(), via.empty() ? "unknown" : via.c_str());
+    inject_log_phase(2, "LOADER_DISCOVERY", 0, detail);
     return 0;
 }
 
-// ── JAR attachment helpers (native reflection into KnotClassLoader) ──────────
+// ── Phase 3 - Attach JAR and load local.Bootstrap ────────────────────────────
 
-static bool attach_via_addCodeSource(JNIEnv* env, jobject knot, jobject pathObj,
-                                     std::string& err) {
-    jclass knotCls = env->GetObjectClass(knot);
-    if (!knotCls) { err = "GetObjectClass failed"; return false; }
-    jfieldID df = lookup_field(env, knotCls,
-            "delegate", "Lnet/fabricmc/loader/impl/launch/knot/KnotClassDelegate;");
-    jobject delegate = nullptr;
-    if (df) {
-        delegate = env->GetObjectField(knot, df);
-        if (has_exception(env)) { err = "GetObjectField(delegate): " + exception_string(env); env->DeleteLocalRef(knotCls); return false; }
+static jobject make_jar_url(JNIEnv* env, const char* jar_path) {
+    jclass fileCls = env->FindClass("java/io/File");
+    jmethodID fileCtor = fileCls ? env->GetMethodID(fileCls, "<init>", "(Ljava/lang/String;)V") : nullptr;
+    jmethodID toURI = fileCls ? env->GetMethodID(fileCls, "toURI", "()Ljava/net/URI;") : nullptr;
+    jclass uriCls = env->FindClass("java/net/URI");
+    jmethodID toURL = (uriCls && !has_exception(env))
+            ? env->GetMethodID(uriCls, "toURL", "()Ljava/net/URL;") : nullptr;
+    jstring jpath = env->NewStringUTF(jar_path);
+    if (has_exception(env) || !fileCls || !fileCtor || !toURI || !uriCls || !toURL || !jpath) {
+        if (has_exception(env)) exception_string(env, false);
+        if (jpath) env->DeleteLocalRef(jpath);
+        if (uriCls) env->DeleteLocalRef(uriCls);
+        if (fileCls) env->DeleteLocalRef(fileCls);
+        return nullptr;
     }
-    if (!delegate) {
-        err = "delegate field/method unavailable";
-        env->DeleteLocalRef(knotCls);
-        return false;
-    }
-    jclass dcls = env->GetObjectClass(delegate);
-    jmethodID m = dcls ? env->GetMethodID(dcls, "addCodeSource", "(Ljava/nio/file/Path;)V") : nullptr;
-    if (!m || has_exception(env)) {
-        err = "addCodeSource lookup: " + exception_string(env);
-        if (dcls) env->DeleteLocalRef(dcls);
-        env->DeleteLocalRef(delegate);
-        env->DeleteLocalRef(knotCls);
-        return false;
-    }
-    env->CallVoidMethod(delegate, m, pathObj);
-    if (has_exception(env)) {
-        err = "addCodeSource: " + exception_string(env);
-        env->DeleteLocalRef(dcls);
-        env->DeleteLocalRef(delegate);
-        env->DeleteLocalRef(knotCls);
-        return false;
-    }
-    env->DeleteLocalRef(dcls);
-    env->DeleteLocalRef(delegate);
-    env->DeleteLocalRef(knotCls);
-    return true;
+    jobject fileObj = env->NewObject(fileCls, fileCtor, jpath);
+    env->DeleteLocalRef(jpath);
+    jobject uriObj = (fileObj && !has_exception(env)) ? env->CallObjectMethod(fileObj, toURI) : nullptr;
+    jobject urlObj = (uriObj && !has_exception(env)) ? env->CallObjectMethod(uriObj, toURL) : nullptr;
+    if (has_exception(env)) exception_string(env, false);
+    if (fileObj) env->DeleteLocalRef(fileObj);
+    if (uriObj) env->DeleteLocalRef(uriObj);
+    env->DeleteLocalRef(uriCls);
+    env->DeleteLocalRef(fileCls);
+    return urlObj;
 }
 
-static bool attach_via_addUrlFwd(JNIEnv* env, jobject knot, jobject urlObj,
-                                 std::string& err) {
-    jclass knotCls = env->GetObjectClass(knot);
-    if (!knotCls) { err = "GetObjectClass failed"; return false; }
-    jmethodID m = env->GetMethodID(knotCls, "addUrlFwd", "(Ljava/net/URL;)V");
-    if (!m || has_exception(env)) {
-        err = "addUrlFwd lookup: " + exception_string(env);
-        env->DeleteLocalRef(knotCls);
-        return false;
-    }
-    env->CallVoidMethod(knot, m, urlObj);
-    if (has_exception(env)) {
-        err = "addUrlFwd: " + exception_string(env);
-        env->DeleteLocalRef(knotCls);
-        return false;
-    }
-    env->DeleteLocalRef(knotCls);
-    return true;
-}
-
-static bool attach_via_urlClassLoader(JNIEnv* env, jobject knot, jobject urlObj,
-                                      std::string& err) {
-    jclass knotCls = env->GetObjectClass(knot);
-    if (!knotCls) { err = "GetObjectClass failed"; return false; }
-    jfieldID uf = lookup_field(env, knotCls,
-            "urlLoader", "Lnet/fabricmc/loader/impl/launch/knot/KnotClassLoader$DynamicURLClassLoader;");
-    jobject urlLoader = nullptr;
-    if (uf) {
-        urlLoader = env->GetObjectField(knot, uf);
-        if (has_exception(env)) { err = "GetObjectField(urlLoader): " + exception_string(env); env->DeleteLocalRef(knotCls); return false; }
-    }
-    if (!urlLoader) {
-        err = "urlLoader field unavailable";
-        env->DeleteLocalRef(knotCls);
-        return false;
-    }
+static jclass load_bootstrap_from_temp_loader(JNIEnv* env, jobject parent, jobject urlObj,
+                                              jobject* tempLoaderGlobal) {
+    jclass urlCls = env->FindClass("java/net/URL");
     jclass uclCls = env->FindClass("java/net/URLClassLoader");
-    jmethodID addURL = (uclCls && !has_exception(env))
-            ? env->GetMethodID(uclCls, "addURL", "(Ljava/net/URL;)V") : nullptr;
-    if (!addURL || has_exception(env)) {
-        err = "URLClassLoader.addURL lookup: " + exception_string(env);
+    jmethodID ctor = (uclCls && !has_exception(env))
+            ? env->GetMethodID(uclCls, "<init>", "([Ljava/net/URL;Ljava/lang/ClassLoader;)V") : nullptr;
+    jmethodID loadClass = (uclCls && !has_exception(env))
+            ? env->GetMethodID(uclCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+    if (!urlCls || !uclCls || !ctor || !loadClass || has_exception(env)) {
+        if (has_exception(env)) exception_string(env, false);
+        if (urlCls) env->DeleteLocalRef(urlCls);
         if (uclCls) env->DeleteLocalRef(uclCls);
-        env->DeleteLocalRef(urlLoader);
-        env->DeleteLocalRef(knotCls);
-        return false;
+        return nullptr;
     }
-    env->CallVoidMethod(urlLoader, addURL, urlObj);
-    bool ok = !has_exception(env);
-    if (!ok) err = "URLClassLoader.addURL: " + exception_string(env);
+    jobjectArray urls = env->NewObjectArray(1, urlCls, urlObj);
+    jobject temp = (urls && !has_exception(env)) ? env->NewObject(uclCls, ctor, urls, parent) : nullptr;
+    if (urls) env->DeleteLocalRef(urls);
+    if (has_exception(env) || !temp) {
+        if (has_exception(env)) exception_string(env, false);
+        env->DeleteLocalRef(urlCls);
+        env->DeleteLocalRef(uclCls);
+        return nullptr;
+    }
+    std::string err;
+    jclass boot = load_class_through(env, temp, loadClass, "local.Bootstrap", &err);
+    if (!boot) {
+        env->DeleteLocalRef(temp);
+        env->DeleteLocalRef(urlCls);
+        env->DeleteLocalRef(uclCls);
+        return nullptr;
+    }
+    jobject global = env->NewGlobalRef(temp);
+    env->DeleteLocalRef(temp);
+    env->DeleteLocalRef(urlCls);
     env->DeleteLocalRef(uclCls);
-    env->DeleteLocalRef(urlLoader);
-    env->DeleteLocalRef(knotCls);
-    return ok;
+    if (!global) {
+        env->DeleteLocalRef(boot);
+        return nullptr;
+    }
+    *tempLoaderGlobal = global;
+    return boot;
 }
-
-// ── Phase 3 — Attach JAR to Knot + load Bootstrap on KnotClassLoader ─────────
 
 static int phase3_load_bootstrap(InjectContext* ctx, std::string& strategy_out) {
     JNIEnv* env = ctx->env;
-    env->PushLocalFrame(32);
+    env->PushLocalFrame(64);
 
-    jclass fileCls = env->FindClass("java/io/File");
-    jmethodID fileCtor = fileCls ? env->GetMethodID(fileCls, "<init>", "(Ljava/lang/String;)V") : nullptr;
-    jmethodID toPath = fileCls ? env->GetMethodID(fileCls, "toPath", "()Ljava/nio/file/Path;") : nullptr;
-    jmethodID toURI = fileCls ? env->GetMethodID(fileCls, "toURI", "()Ljava/net/URI;") : nullptr;
-    jstring jpath = env->NewStringUTF(ctx->jar_path);
-    jobject fileObj = (fileCtor && jpath) ? env->NewObject(fileCls, fileCtor, jpath) : nullptr;
-    jobject pathObj = (fileObj && toPath) ? env->CallObjectMethod(fileObj, toPath) : nullptr;
-    jobject uriObj = (fileObj && toURI) ? env->CallObjectMethod(fileObj, toURI) : nullptr;
-    jclass uriCls = env->FindClass("java/net/URI");
-    jmethodID toURL = (uriCls && !has_exception(env)) ? env->GetMethodID(uriCls, "toURL", "()Ljava/net/URL;") : nullptr;
-    jobject urlObj = (uriObj && toURL) ? env->CallObjectMethod(uriObj, toURL) : nullptr;
-    if (has_exception(env) || !pathObj || !urlObj) {
-        std::string e = has_exception(env) ? exception_string(env) : "null path/url";
+    bool attached = false;
+    std::string strategy;
+    std::string errors;
+
+    jvmtiError add_err = ctx->jvmti->AddToSystemClassLoaderSearch(ctx->jar_path);
+    if (add_err == JVMTI_ERROR_NONE) {
+        attached = true;
+        strategy = "AddToSystemClassLoaderSearch";
+    } else {
+        char detail[96];
+        snprintf(detail, sizeof(detail), "AddToSystemClassLoaderSearch err=%d", (int)add_err);
+        errors = detail;
+    }
+
+    jclass clCls = env->FindClass("java/lang/ClassLoader");
+    jmethodID loadClass = (clCls && !has_exception(env))
+            ? env->GetMethodID(clCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+    if (has_exception(env)) exception_string(env, false);
+    if (!loadClass) {
         inject_log_phase(3, "BOOTSTRAP_LOAD", 30,
-                         ("jar path/url setup failed: " + e).c_str());
+                         "ClassLoader.loadClass unavailable");
         env->PopLocalFrame(nullptr);
         return 30;
     }
 
-    std::string errors;
-    std::string strategy;
-    bool attached = false;
-    std::string err;
-
-    if (attach_via_addCodeSource(env, ctx->knot_loader, pathObj, err)) {
-        attached = true;
-        strategy = "KnotClassDelegate.addCodeSource(Path)";
-    } else {
-        errors += "delegate.addCodeSource=" + err + "; ";
-    }
-    if (!attached) {
-        err.clear();
-        if (attach_via_addUrlFwd(env, ctx->knot_loader, urlObj, err)) {
-            attached = true;
-            strategy = "KnotClassLoader.addUrlFwd(URL)";
-        } else {
-            errors += "addUrlFwd=" + err + "; ";
+    jclass bootstrapLocal = nullptr;
+    if (attached) {
+        std::string err;
+        bootstrapLocal = load_class_through(env, ctx->game_loader, loadClass, "local.Bootstrap", &err);
+        if (!bootstrapLocal) {
+            errors += "; direct Bootstrap load failed: " + err;
         }
     }
-    if (!attached) {
-        err.clear();
-        if (attach_via_urlClassLoader(env, ctx->knot_loader, urlObj, err)) {
-            attached = true;
-            strategy = "URLClassLoader.addURL(URL)";
+
+    if (!bootstrapLocal) {
+        jobject urlObj = make_jar_url(env, ctx->jar_path);
+        if (!urlObj) {
+            errors += "; jar URL creation failed";
         } else {
-            errors += "URLClassLoader.addURL=" + err + "; ";
-            errors += "AddToSystemClassLoaderSearch=unavailable(no Instrumentation)";
+            jobject tempGlobal = nullptr;
+            bootstrapLocal = load_bootstrap_from_temp_loader(env, ctx->game_loader, urlObj,
+                                                              &tempGlobal);
+            env->DeleteLocalRef(urlObj);
+            if (bootstrapLocal && tempGlobal) {
+                ctx->bootstrap_loader = tempGlobal;
+                strategy = "URLClassLoader(temp)+Bootstrap.addJar";
+            } else {
+                errors += "; temporary URLClassLoader load failed";
+            }
         }
     }
-    if (!attached) {
-        inject_log_phase(3, "BOOTSTRAP_LOAD", 31,
-                         ("jar attach failed: " + errors).c_str());
-        env->PopLocalFrame(nullptr);
-        return 31;
-    }
 
-    // Load local.Bootstrap through the KnotClassLoader itself (no temp URLClassLoader).
-    jclass clCls = env->FindClass("java/lang/ClassLoader");
-    jmethodID loadClass = clCls ? env->GetMethodID(clCls, "loadClass",
-                                                 "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
-    jstring name = env->NewStringUTF("local.Bootstrap");
-    jclass bootstrapLocal = (loadClass && name)
-            ? (jclass)env->CallObjectMethod(ctx->knot_loader, loadClass, name) : nullptr;
-    if (has_exception(env) || !bootstrapLocal) {
-        std::string e = has_exception(env) ? exception_string(env) : "null class";
+    if (!bootstrapLocal) {
         inject_log_phase(3, "BOOTSTRAP_LOAD", 32,
-                         ("local.Bootstrap load failed on KnotClassLoader: " + e).c_str());
+                         ("local.Bootstrap load failed: " + errors).c_str());
+        if (clCls) env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
         return 32;
     }
 
+    // Verify class loader ownership: direct path must use the game loader; the
+    // fallback path uses a temporary URLClassLoader whose parent is the game loader.
     jclass classCls = env->FindClass("java/lang/Class");
-    jmethodID getCL = classCls ? env->GetMethodID(classCls, "getClassLoader",
-                                                  "()Ljava/lang/ClassLoader;") : nullptr;
+    jmethodID getCL = (classCls && !has_exception(env))
+            ? env->GetMethodID(classCls, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
     jobject bLoader = (getCL && !has_exception(env))
             ? env->CallObjectMethod(bootstrapLocal, getCL) : nullptr;
-    if (has_exception(env) || !bLoader || !env->IsSameObject(bLoader, ctx->knot_loader)) {
-        std::string e = has_exception(env) ? exception_string(env) : "wrong or null classloader";
+    if (has_exception(env)) {
+        std::string e = exception_string(env, false);
         inject_log_phase(3, "BOOTSTRAP_LOAD", 33,
-                         ("Bootstrap classloader mismatch: " + e).c_str());
+                         ("Bootstrap loader lookup failed: " + e).c_str());
+        if (classCls) env->DeleteLocalRef(classCls);
+        if (clCls) env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
         return 33;
+    }
+    bool loader_ok = false;
+    if (ctx->bootstrap_loader) {
+        loader_ok = bLoader && env->IsSameObject(bLoader, ctx->bootstrap_loader);
+    } else {
+        loader_ok = bLoader && env->IsSameObject(bLoader, ctx->game_loader);
+    }
+    if (bLoader) env->DeleteLocalRef(bLoader);
+    if (!loader_ok) {
+        inject_log_phase(3, "BOOTSTRAP_LOAD", 34, "Bootstrap classloader mismatch");
+        if (classCls) env->DeleteLocalRef(classCls);
+        if (clCls) env->DeleteLocalRef(clCls);
+        env->PopLocalFrame(nullptr);
+        return 34;
     }
 
     ctx->bootstrap_class = (jclass)env->NewGlobalRef(bootstrapLocal);
     if (!ctx->bootstrap_class) {
-        inject_log_phase(3, "BOOTSTRAP_LOAD", 34, "NewGlobalRef(Bootstrap) failed");
+        inject_log_phase(3, "BOOTSTRAP_LOAD", 35, "NewGlobalRef(Bootstrap) failed");
+        if (classCls) env->DeleteLocalRef(classCls);
+        if (clCls) env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
-        return 34;
+        return 35;
     }
+    if (classCls) env->DeleteLocalRef(classCls);
+    if (clCls) env->DeleteLocalRef(clCls);
     strategy_out = strategy;
     env->PopLocalFrame(nullptr);
     return 0;
 }
 
-// ── Phase 4 — Confirm JAR attachment via Bootstrap.addJar ────────────────────
+// ── Phase 4 - Confirm JAR visibility via Bootstrap.addJar ────────────────────
 
 static int phase4_add_jar(InjectContext* ctx, const std::string& strategy) {
     JNIEnv* env = ctx->env;
-    env->PushLocalFrame(8);
+    env->PushLocalFrame(16);
 
     jmethodID addJar = env->GetStaticMethodID(ctx->bootstrap_class, "addJar",
                                               "(Ljava/lang/ClassLoader;Ljava/lang/String;)V");
     if (!addJar || has_exception(env)) {
-        std::string e = has_exception(env) ? exception_string(env) : "method id null";
+        std::string e = has_exception(env) ? exception_string(env, false) : "method id null";
         inject_log_phase(4, "JAR_ATTACH", 40,
                          ("Bootstrap.addJar not found: " + e).c_str());
         env->PopLocalFrame(nullptr);
         return 40;
     }
     jstring jarStr = env->NewStringUTF(ctx->jar_path);
-    env->CallStaticVoidMethod(ctx->bootstrap_class, addJar, ctx->knot_loader, jarStr);
+    env->CallStaticVoidMethod(ctx->bootstrap_class, addJar, ctx->game_loader, jarStr);
+    if (jarStr) env->DeleteLocalRef(jarStr);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         inject_log_phase(4, "JAR_ATTACH", 41,
                          ("Bootstrap.addJar failed: " + e).c_str());
         env->PopLocalFrame(nullptr);
         return 41;
     }
     env->PopLocalFrame(nullptr);
-    char detail[256];
-    snprintf(detail, sizeof(detail), "confirmed=true initial_strategy=%s", strategy.c_str());
+    char detail[320];
+    snprintf(detail, sizeof(detail), "confirmed=true strategy=%s", strategy.c_str());
     inject_log_phase(4, "JAR_ATTACH", 0, detail);
     return 0;
 }
 
-// ── Phase 5 — Load classes from Knot + ABI + RegisterNatives ─────────────────
+// ── Phase 5 - Load bridge classes + ABI + RegisterNatives ────────────────────
 
-static int load_knot_class(JNIEnv* env, jobject knot, jmethodID loadClass,
+static int load_game_class(JNIEnv* env, jobject loader, jmethodID loadClass,
                            const char* name, jclass* outGlobal,
                            int failRc, const char* phaseName) {
-    jstring jname = env->NewStringUTF(name);
-    jclass local = (jclass)env->CallObjectMethod(knot, loadClass, jname);
-    if (has_exception(env) || !local) {
-        std::string e = has_exception(env) ? exception_string(env) : "null";
-        char detail[256];
-        snprintf(detail, sizeof(detail), "%s load failed: %s", name, e.c_str());
+    std::string err;
+    jclass local = load_class_through(env, loader, loadClass, name, &err);
+    if (!local) {
+        char detail[320];
+        snprintf(detail, sizeof(detail), "%s load failed: %s", name, err.c_str());
         inject_log_phase(5, phaseName, failRc, detail);
         return failRc;
     }
     jclass classCls = env->FindClass("java/lang/Class");
-    jmethodID getCL = classCls ? env->GetMethodID(classCls, "getClassLoader",
-                                                  "()Ljava/lang/ClassLoader;") : nullptr;
-    jobject loader = (getCL && !has_exception(env))
+    jmethodID getCL = (classCls && !has_exception(env))
+            ? env->GetMethodID(classCls, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+    jobject cl = (getCL && !has_exception(env))
             ? env->CallObjectMethod(local, getCL) : nullptr;
-    if (has_exception(env) || !loader || !env->IsSameObject(loader, knot)) {
-        std::string e = has_exception(env) ? exception_string(env) : "classloader mismatch";
+    bool same = cl && env->IsSameObject(cl, loader) && !has_exception(env);
+    if (cl) env->DeleteLocalRef(cl);
+    if (classCls) env->DeleteLocalRef(classCls);
+    if (!same) {
+        if (has_exception(env)) exception_string(env, false);
         char detail[256];
-        snprintf(detail, sizeof(detail), "%s loaded by wrong loader: %s", name, e.c_str());
+        snprintf(detail, sizeof(detail), "%s loaded by wrong loader", name);
+        env->DeleteLocalRef(local);
         inject_log_phase(5, phaseName, failRc + 1, detail);
         return failRc + 1;
     }
     if (outGlobal) {
         *outGlobal = (jclass)env->NewGlobalRef(local);
         if (!*outGlobal) {
+            env->DeleteLocalRef(local);
             inject_log_phase(5, phaseName, failRc + 2, "NewGlobalRef failed");
             return failRc + 2;
         }
     }
+    env->DeleteLocalRef(local);
     return 0;
 }
 
 static int phase5_load_classes(InjectContext* ctx) {
     JNIEnv* env = ctx->env;
-    env->PushLocalFrame(16);
+    env->PushLocalFrame(32);
 
     jclass clCls = env->FindClass("java/lang/ClassLoader");
-    jmethodID loadClass = clCls ? env->GetMethodID(clCls, "loadClass",
-                                                 "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
-    if (!loadClass || has_exception(env)) {
-        std::string e = has_exception(env) ? exception_string(env) : "null";
-        inject_log_phase(5, "CLASS_LOAD", 50,
-                         ("ClassLoader.loadClass missing: " + e).c_str());
+    jmethodID loadClass = (clCls && !has_exception(env))
+            ? env->GetMethodID(clCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+    if (has_exception(env)) exception_string(env, false);
+    if (!loadClass) {
+        inject_log_phase(5, "CLASS_LOAD", 50, "ClassLoader.loadClass missing");
+        if (clCls) env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
         return 50;
     }
 
-    int rc = load_knot_class(env, ctx->knot_loader, loadClass, "local.Dispatch",
+    int rc = load_game_class(env, ctx->game_loader, loadClass, "local.Dispatch",
                              &ctx->dispatch_class, 50, "CLASS_LOAD");
-    if (rc) { env->PopLocalFrame(nullptr); return rc; }
+    if (rc) { env->DeleteLocalRef(clCls); env->PopLocalFrame(nullptr); return rc; }
 
     jmethodID abi = env->GetStaticMethodID(ctx->dispatch_class, "abi", "()I");
     int version = 0;
@@ -716,32 +739,31 @@ static int phase5_load_classes(InjectContext* ctx) {
         version = env->CallStaticIntMethod(ctx->dispatch_class, abi);
     }
     if (has_exception(env) || version != 5) {
-        std::string e = has_exception(env) ? exception_string(env) : "value";
-        char detail[160];
+        std::string e = has_exception(env) ? exception_string(env, false) : "value";
+        char detail[200];
         snprintf(detail, sizeof(detail), "Dispatch.abi expected=5 got=%d err=%s",
                  version, e.c_str());
         inject_log_phase(5, "CLASS_LOAD", 51, detail);
+        env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
         return 51;
     }
 
-    rc = load_knot_class(env, ctx->knot_loader, loadClass, "local.ClassTransformer",
+    rc = load_game_class(env, ctx->game_loader, loadClass, "local.ClassTransformer",
                          &ctx->transformer_class, 52, "CLASS_LOAD");
-    if (rc) { env->PopLocalFrame(nullptr); return rc; }
+    if (rc) { env->DeleteLocalRef(clCls); env->PopLocalFrame(nullptr); return rc; }
 
-    // Bridge must also resolve through Knot (no duplicate class in temp loader).
-    jclass bridgeLocal = nullptr;
-    rc = load_knot_class(env, ctx->knot_loader, loadClass, "local.Bridge",
+    rc = load_game_class(env, ctx->game_loader, loadClass, "local.Bridge",
                          nullptr, 54, "CLASS_LOAD");
-    if (rc) { env->PopLocalFrame(nullptr); return rc; }
-    (void)bridgeLocal;
+    if (rc) { env->DeleteLocalRef(clCls); env->PopLocalFrame(nullptr); return rc; }
 
     int reg = register_natives(env, ctx->dispatch_class);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
-        char detail[200];
+        std::string e = exception_string(env, false);
+        char detail[240];
         snprintf(detail, sizeof(detail), "RegisterNatives threw: %s", e.c_str());
         inject_log_phase(5, "CLASS_LOAD", 56, detail);
+        env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
         return 56;
     }
@@ -749,27 +771,33 @@ static int phase5_load_classes(InjectContext* ctx) {
         char detail[160];
         snprintf(detail, sizeof(detail), "RegisterNatives returned rc=%d", reg);
         inject_log_phase(5, "CLASS_LOAD", 55, detail);
+        env->DeleteLocalRef(clCls);
         env->PopLocalFrame(nullptr);
         return 55;
     }
 
+    std::string cls = loader_class_name(env, ctx->game_loader);
+    char detail[320];
+    snprintf(detail, sizeof(detail),
+             "classes=Dispatch,ClassTransformer,Bridge loader=%s abi=5 natives=registered",
+             cls.c_str());
+    env->DeleteLocalRef(clCls);
     env->PopLocalFrame(nullptr);
-    inject_log_phase(5, "CLASS_LOAD", 0,
-                     "classes=Dispatch,ClassTransformer,Bridge loader=KnotClassLoader abi=5 natives=registered");
+    inject_log_phase(5, "CLASS_LOAD", 0, detail);
     return 0;
 }
 
-// ── Phase 6 — Transform Window.updateDisplay via JVMTI RetransformClasses ────
+// ── Phase 6 - Retransform Window.updateDisplay via JVMTI ─────────────────────
 
 static int phase6_transform_window(InjectContext* ctx) {
     JNIEnv*   env   = ctx->env;
     jvmtiEnv* jvmti = ctx->jvmti;
-    env->PushLocalFrame(16);
+    env->PushLocalFrame(24);
 
     g_transformer = ctx->transformer_class;
     g_transform = env->GetStaticMethodID(g_transformer, "transformWindow", "([B)[B");
     if (!g_transform || has_exception(env)) {
-        std::string e = has_exception(env) ? exception_string(env) : "null";
+        std::string e = has_exception(env) ? exception_string(env, false) : "null";
         g_transformer = nullptr;
         g_transform = nullptr;
         inject_log_phase(6, "WINDOW_TRANSFORM", 60,
@@ -778,17 +806,18 @@ static int phase6_transform_window(InjectContext* ctx) {
         return 60;
     }
 
-    jclass windowClass = find_loaded_class(env, jvmti,
-            "Lcom/mojang/blaze3d/platform/Window;");
-    if (!windowClass) {
-        windowClass = find_loaded_class(env, jvmti,
-                "Lnet/minecraft/class_1041;");
+    jclass windowClass = nullptr;
+    for (int attempt = 0; attempt < 20 && !windowClass; ++attempt) {
+        windowClass = find_loaded_class(env, jvmti, "Lcom/mojang/blaze3d/platform/Window;");
+        if (!windowClass) windowClass = find_loaded_class(env, jvmti, "Lfyk;");
+        if (!windowClass) windowClass = find_loaded_class(env, jvmti, "Lnet/minecraft/class_1041;");
+        if (!windowClass) std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
     if (!windowClass) {
         g_transformer = nullptr;
         g_transform = nullptr;
         inject_log_phase(6, "WINDOW_TRANSFORM", 63,
-                         "Window class not loaded (named/intermediary not found)");
+                         "Window class not loaded (named/obfuscated not found)");
         env->PopLocalFrame(nullptr);
         return 63;
     }
@@ -814,6 +843,7 @@ static int phase6_transform_window(InjectContext* ctx) {
         snprintf(detail, sizeof(detail), "SetEventCallbacks jvmti_err=%d", (int)err);
         g_transformer = nullptr; g_transform = nullptr; g_window_name[0] = '\0';
         inject_log_phase(6, "WINDOW_TRANSFORM", 61, detail);
+        env->DeleteLocalRef(windowClass);
         env->PopLocalFrame(nullptr);
         return 61;
     }
@@ -824,6 +854,7 @@ static int phase6_transform_window(InjectContext* ctx) {
         snprintf(detail, sizeof(detail), "EnableEvent CLASS_FILE_LOAD_HOOK jvmti_err=%d", (int)err);
         g_transformer = nullptr; g_transform = nullptr; g_window_name[0] = '\0';
         inject_log_phase(6, "WINDOW_TRANSFORM", 62, detail);
+        env->DeleteLocalRef(windowClass);
         env->PopLocalFrame(nullptr);
         return 62;
     }
@@ -837,7 +868,7 @@ static int phase6_transform_window(InjectContext* ctx) {
     g_window_name[0] = '\0';
 
     if (err != JVMTI_ERROR_NONE) {
-        char detail[256];
+        char detail[320];
         snprintf(detail, sizeof(detail), "RetransformClasses jvmti_err=%d class=%s hook_rc=%d hook=%s",
                  (int)err, internal.c_str(), g_hook_rc, g_hook_detail);
         inject_log_phase(6, "WINDOW_TRANSFORM", 64, detail);
@@ -845,7 +876,7 @@ static int phase6_transform_window(InjectContext* ctx) {
         return 64;
     }
     if (!g_hook_applied) {
-        char detail[256];
+        char detail[320];
         snprintf(detail, sizeof(detail), "hook not applied hook_rc=%d hook_detail=%s class=%s",
                  g_hook_rc, g_hook_detail, internal.c_str());
         inject_log_phase(6, "WINDOW_TRANSFORM", 65, detail);
@@ -854,19 +885,19 @@ static int phase6_transform_window(InjectContext* ctx) {
     }
 
     env->PopLocalFrame(nullptr);
-    char detail[256];
+    char detail[320];
     snprintf(detail, sizeof(detail), "class=%s hook=%s", internal.c_str(), g_hook_detail);
     inject_log_phase(6, "WINDOW_TRANSFORM", 0, detail);
     return 0;
 }
 
-// ── Phase 7 — Activate runtime (Manager + Dispatch.active) ───────────────────
+// ── Phase 7 - Activate runtime (Manager + Dispatch.active) ───────────────────
 
 static int phase7_activate(InjectContext* ctx) {
     JNIEnv* env = ctx->env;
     int native_rc = activate_runtime(env, ctx->dispatch_class);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         inject_log_phase(7, "RUNTIME_ACTIVATE", 71,
                          ("JNI exception after activate_runtime: " + e).c_str());
         return 71;
@@ -881,24 +912,24 @@ static int phase7_activate(InjectContext* ctx) {
     return 0;
 }
 
-// ── Phase 8 — Bootstrap.start() scheduled on client thread ───────────────────
+// ── Phase 8 - Bootstrap.start(loader) ────────────────────────────────────────
 
 static int phase8_bootstrap(InjectContext* ctx) {
     JNIEnv* env = ctx->env;
-    env->PushLocalFrame(8);
+    env->PushLocalFrame(16);
 
     jmethodID start = env->GetStaticMethodID(ctx->bootstrap_class, "start",
                                              "(Ljava/lang/ClassLoader;)I");
     if (!start || has_exception(env)) {
-        std::string e = has_exception(env) ? exception_string(env) : "null";
+        std::string e = has_exception(env) ? exception_string(env, false) : "null";
         inject_log_phase(8, "BOOTSTRAP_START", 80,
                          ("Bootstrap.start not found: " + e).c_str());
         env->PopLocalFrame(nullptr);
         return 80;
     }
-    jint start_rc = env->CallStaticIntMethod(ctx->bootstrap_class, start, ctx->knot_loader);
+    jint start_rc = env->CallStaticIntMethod(ctx->bootstrap_class, start, ctx->game_loader);
     if (has_exception(env)) {
-        std::string e = exception_string(env);
+        std::string e = exception_string(env, false);
         inject_log_phase(8, "BOOTSTRAP_START", 81,
                          ("Bootstrap.start threw: " + e).c_str());
         env->PopLocalFrame(nullptr);
@@ -912,7 +943,7 @@ static int phase8_bootstrap(InjectContext* ctx) {
         return 82;
     }
     inject_log_phase(8, "BOOTSTRAP_START", 0,
-                     "CLIENT_INIT scheduled via Minecraft.execute");
+                     "bridge armed=1 via=Window.updateDisplay hook");
     return 0;
 }
 
@@ -950,13 +981,13 @@ int inject_run(HMODULE dll_handle) {
     int rc = 0;
     std::string attach_strategy;
     if ((rc = phase1_jvm(&ctx))) goto cleanup;
-    if ((rc = phase2_find_knot(&ctx))) goto cleanup;
+    if ((rc = phase2_find_loader(&ctx))) goto cleanup;
 
     if ((rc = phase3_load_bootstrap(&ctx, attach_strategy))) goto cleanup;
     {
-        char p3detail[320];
+        char p3detail[360];
         snprintf(p3detail, sizeof(p3detail),
-                 "class=local.Bootstrap loader=KnotClassLoader attach=%s",
+                 "class=local.Bootstrap loader=game attach=%s",
                  attach_strategy.c_str());
         inject_log_phase(3, "BOOTSTRAP_LOAD", 0, p3detail);
     }
@@ -969,7 +1000,7 @@ int inject_run(HMODULE dll_handle) {
 
 cleanup:
     if (ctx.env && has_exception(ctx.env)) {
-        std::string e = exception_string(ctx.env);
+        std::string e = exception_string(ctx.env, false);
         inject_log_phase(9, "JNI_CLEANUP", 1,
                          ("pending exception cleared: " + e).c_str());
     }

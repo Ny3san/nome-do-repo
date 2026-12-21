@@ -2,8 +2,8 @@ param([Parameter(Mandatory)][string]$Stage)
 $ErrorActionPreference='Stop'
 $fail=@()
 function Check($ok,$msg){ if($ok){Write-Host "  ok   $msg"} else {Write-Host "  FAIL $msg"; $script:fail+=$msg} }
-$dll="$Stage/client-native.dll"; $br="$Stage/fabric-bridge-1.0.jar"; $hp="$Stage/attach-helper.jar"
-foreach($f in $dll,$br,$hp,"$Stage/compatibility.json","$Stage/RUNBOOK.md","$Stage/ImGui-LICENSE.txt"){ Check (Test-Path $f) "present: $(Split-Path $f -Leaf)" }
+$dll="$Stage/client-native.dll"; $br="$Stage/fabric-bridge-1.0.jar"; $inj="$Stage/injector.exe"
+foreach($f in $dll,$br,$inj,"$Stage/compatibility.json","$Stage/RUNBOOK.md","$Stage/ImGui-LICENSE.txt"){ Check (Test-Path $f) "present: $(Split-Path $f -Leaf)" }
 
 # DLL: PE32+ x64 and required export
 $b=[IO.File]::ReadAllBytes((Resolve-Path $dll)); $pe=[BitConverter]::ToInt32($b,0x3C)
@@ -17,16 +17,17 @@ $bad=$dep | Where-Object { $d=$_; -not ($allowed | Where-Object { $d.StartsWith(
 Check (-not $bad) "dependencies only system DLLs ($($dep -join ', '))"
 Check (-not ($exp -match 'libstdc\+\+|libgcc|libwinpthread')) "no MinGW runtime DLL dependency"
 
-# JARs: duplicate classes, fabric.mod.json, JNI contract fingerprint
+# Injector: PE32+ x64
+$ib=[IO.File]::ReadAllBytes((Resolve-Path $inj)); $ipe=[BitConverter]::ToInt32($ib,0x3C)
+Check ([BitConverter]::ToUInt16($ib,$ipe+4) -eq 0x8664) "injector machine is x64"
+
+# JAR: duplicate classes, JNI contract fingerprint
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-foreach($j in $br,$hp){
-  $z=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $j))
-  $names=$z.Entries.FullName; $z.Dispose()
-  $dups=$names | Group-Object { $_.ToLower() } | Where-Object Count -gt 1
-  Check (-not $dups) "no duplicate entries in $(Split-Path $j -Leaf)"
-}
 $z=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $br))
-Check ($z.Entries.FullName -contains 'fabric.mod.json') "bridge has fabric.mod.json"
+$names=$z.Entries.FullName; $z.Dispose()
+$dups=$names | Group-Object { $_.ToLower() } | Where-Object Count -gt 1
+Check (-not $dups) "no duplicate entries in $(Split-Path $br -Leaf)"
+$z=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $br))
 Check ($z.Entries.FullName -contains 'local/Dispatch.class') "bridge has Dispatch class"
 $z.Dispose()
 $jp = & javap -cp $br -p local.Dispatch | Out-String

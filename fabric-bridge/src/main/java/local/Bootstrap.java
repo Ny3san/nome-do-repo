@@ -9,123 +9,126 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.client.Minecraft;
 
-public class Bootstrap {
+/**
+ * Minimal bridge bootstrap for Minecraft Java 1.21.11 vanilla.
+ *
+ * The native pipeline attaches this JAR to the system/application classloader
+ * (JVMTI AddToSystemClassLoaderSearch) and then loads this class through that
+ * same loader. No Fabric Loader, KnotClassLoader or Fabric API is involved.
+ */
+public final class Bootstrap {
     private static final AtomicBoolean started = new AtomicBoolean(false);
 
+    private Bootstrap() {}
+
     /**
-     * Attaches the bridge JAR to the running KnotClassLoader so every bridge
-     * class (Bootstrap, Bridge, Dispatch, Overlay, ClassTransformer) is loaded
-     * by the same loader as Minecraft/Fabric.
+     * Confirms (or falls back to reflection-attaching) the bridge JAR on the
+     * given classloader. Called from native phase 4 and useful as a fallback if
+     * JVMTI AddToSystemClassLoaderSearch was not available.
      */
-    public static void addJar(ClassLoader knot, String jarPath) throws Exception {
+    public static void addJar(ClassLoader loader, String jarPath) throws Exception {
+        if (loader == null) throw new IllegalArgumentException("loader is null");
         Path path = Paths.get(jarPath).toAbsolutePath().normalize();
         URL url = path.toUri().toURL();
-        Class<?> cls = knot.getClass();
-        List<String> failures = new ArrayList<>();
 
-        // Confirmation: the native phase already attached the JAR in the normal
-        // path. Do not add a duplicate code source if the classes are visible.
-        URL existing = knot.getResource("local/Bridge.class");
+        URL existing = loader.getResource("local/Bridge.class");
         if (existing != null) {
             RuntimeLog.log("JAR_ATTACH_JAVA", 0,
-                    "confirmed=already-visible resource=" + existing + " path=" + path);
+                    "confirmed=already-visible resource=" + existing + " loader=" + loader.getClass().getName());
             return;
         }
 
-        // Strategy 1: KnotClassDelegate.addCodeSource(Path)
-        Field delegateField = findField(cls, "delegate");
-        if (delegateField != null) {
+        List<String> failures = new ArrayList<>();
+
+        // Fallback 1: classic URLClassLoader.addURL (custom launchers / JDK 8).
+        if (loader instanceof URLClassLoader) {
             try {
-                delegateField.setAccessible(true);
-                Object delegate = delegateField.get(knot);
-                if (delegate != null) {
-                    Method m = delegate.getClass().getDeclaredMethod("addCodeSource", Path.class);
-                    m.setAccessible(true);
-                    m.invoke(delegate, path);
-                    RuntimeLog.log("JAR_ATTACH_JAVA", 0, "strategy=delegate.addCodeSource(Path) path=" + path);
+                Method addURL = URLClassLoader.class.getDeclaredMethod("addURL", URL.class);
+                addURL.setAccessible(true);
+                addURL.invoke(loader, url);
+                if (loader.getResource("local/Bridge.class") != null) {
+                    RuntimeLog.log("JAR_ATTACH_JAVA", 0,
+                            "strategy=URLClassLoader.addURL url=" + url);
                     return;
                 }
+                failures.add("URLClassLoader.addURL=class not visible after addURL");
             } catch (Throwable error) {
-                failures.add("delegate.addCodeSource=" + cause(error));
+                failures.add("URLClassLoader.addURL=" + cause(error));
             }
         } else {
-            failures.add("delegate.field=missing");
+            failures.add("URLClassLoader=not an instance (" + loader.getClass().getName() + ")");
         }
 
-        // Strategy 2: KnotClassLoader.addUrlFwd(URL)
+        // Fallback 2: JDK 9+ BuiltinClassLoader.ucp (URLClassPath). Needs
+        // --add-opens java.base/jdk.internal.loader=ALL-UNNAMED on most JVMs;
+        // kept as a best-effort fallback because the native JVMTI path is the
+        // primary mechanism.
         try {
-            Method m = cls.getDeclaredMethod("addUrlFwd", URL.class);
-            m.setAccessible(true);
-            m.invoke(knot, url);
-            RuntimeLog.log("JAR_ATTACH_JAVA", 0, "strategy=KnotClassLoader.addUrlFwd(URL) path=" + path);
-            return;
-        } catch (Throwable error) {
-            failures.add("addUrlFwd=" + cause(error));
-        }
-
-        // Strategy 3: URLClassLoader.addURL on the Knot inner urlLoader field
-        try {
-            Field urlLoaderField = findField(cls, "urlLoader");
-            if (urlLoaderField == null) throw new NoSuchFieldException("urlLoader");
-            urlLoaderField.setAccessible(true);
-            Object urlLoader = urlLoaderField.get(knot);
-            if (urlLoader == null) throw new IllegalStateException("urlLoader is null");
-            Method addURL = URLClassLoader.class.getDeclaredMethod("addURL", URL.class);
+            Field ucpField = null;
+            for (Class<?> c = loader.getClass(); c != null; c = c.getSuperclass()) {
+                try {
+                    ucpField = c.getDeclaredField("ucp");
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                    // keep walking the hierarchy
+                }
+            }
+            if (ucpField == null) throw new NoSuchFieldException("ucp");
+            ucpField.setAccessible(true);
+            Object ucp = ucpField.get(loader);
+            if (ucp == null) throw new IllegalStateException("ucp is null");
+            Method addURL = ucp.getClass().getMethod("addURL", URL.class);
             addURL.setAccessible(true);
-            addURL.invoke(urlLoader, url);
-            RuntimeLog.log("JAR_ATTACH_JAVA", 0, "strategy=URLClassLoader.addURL(URL) path=" + path);
-            return;
+            addURL.invoke(ucp, url);
+            if (loader.getResource("local/Bridge.class") != null) {
+                RuntimeLog.log("JAR_ATTACH_JAVA", 0,
+                        "strategy=system.ucp.addURL url=" + url);
+                return;
+            }
+            failures.add("system.ucp.addURL=class not visible after addURL");
         } catch (Throwable error) {
-            failures.add("URLClassLoader.addURL=" + cause(error));
-            failures.add("AddToSystemClassLoaderSearch=unavailable(no Instrumentation)");
+            failures.add("system.ucp.addURL=" + cause(error));
+        }
+
+        if (loader.getResource("local/Bridge.class") != null) {
+            RuntimeLog.log("JAR_ATTACH_JAVA", 0, "confirmed=visible");
+            return;
         }
 
         RuntimeLog.log("JAR_ATTACH_JAVA", 1, "failures=" + String.join("; ", failures));
-        throw new RuntimeException("No strategy worked for " + cls.getName()
-                + " (super: " + cls.getSuperclass().getName() + ") failures=" + failures);
+        throw new IllegalStateException("Bridge JAR is not visible to "
+                + loader.getClass().getName() + " (native AddToSystemClassLoaderSearch failed?) failures="
+                + failures);
     }
 
     /**
-     * Called from the native injector. Dispatches CLIENT_INIT on the Minecraft
-     * client thread and returns 0 when scheduled.
+     * Called from native phase 8 after the JAR is visible on the system/app
+     * classloader. Rendering and input are driven by the native Window hook
+     * (Bridge.draw -> Dispatch.present), so this only validates the classloader
+     * boundary and logs initialization. Returns 0 when armed.
      */
-    public static int start(ClassLoader knot) {
-        RuntimeLog.log("BOOTSTRAP_START", 0, "loader=" + knot.getClass().getName());
+    public static int start(ClassLoader loader) {
+        if (loader == null) {
+            RuntimeLog.log("BOOTSTRAP_START", 1, "loader=null");
+            return 1;
+        }
+        RuntimeLog.log("BOOTSTRAP_START", 0, "loader=" + loader.getClass().getName());
         if (!started.compareAndSet(false, true)) {
             RuntimeLog.log("BOOTSTRAP_START", 2, "already started");
             return 2;
         }
         try {
-            Class<?> bridgeClass = knot.loadClass("local.Bridge");
-            if (bridgeClass.getClassLoader() != knot) {
+            Class<?> bridgeClass = Class.forName("local.Bridge", true, loader);
+            if (bridgeClass.getClassLoader() != loader) {
                 RuntimeLog.log("BOOTSTRAP_START", 3,
                         "Bridge loaded by wrong loader=" + bridgeClass.getClassLoader());
                 started.set(false);
                 return 3;
             }
-            Object bridge = bridgeClass.getDeclaredConstructor().newInstance();
-            Method initialize = bridgeClass.getMethod("onInitializeClient");
-            Minecraft mc = Minecraft.getInstance();
-            if (mc == null) {
-                RuntimeLog.log("CLIENT_INIT", 1, "Minecraft.getInstance() returned null");
-                started.set(false);
-                return 4;
-            }
-            mc.execute(() -> {
-                try {
-                    initialize.invoke(bridge);
-                } catch (Throwable error) {
-                    Throwable cause = error instanceof java.lang.reflect.InvocationTargetException
-                            && ((java.lang.reflect.InvocationTargetException) error).getCause() != null
-                            ? ((java.lang.reflect.InvocationTargetException) error).getCause()
-                            : error;
-                    RuntimeLog.log("CLIENT_INIT", 1, "exception=" + cause);
-                    cause.printStackTrace();
-                }
-            });
-            RuntimeLog.log("CLIENT_INIT_SCHEDULED", 0, "dispatched via Minecraft.execute");
+            RuntimeLog.log("CLIENT_INIT", 0,
+                    "mode=window-hook vanilla=1 thread=" + Thread.currentThread().getName());
+            RuntimeLog.log("BRIDGE_ARMED", 0, "hook=Window.updateDisplay entry=Bridge.draw");
             return 0;
         } catch (Throwable error) {
             RuntimeLog.log("BOOTSTRAP_START", 1, "exception=" + cause(error));
@@ -143,16 +146,5 @@ public class Bootstrap {
             return error.getCause();
         }
         return error;
-    }
-
-    private static Field findField(Class<?> cls, String name) {
-        while (cls != null && cls != Object.class) {
-            try {
-                return cls.getDeclaredField(name);
-            } catch (NoSuchFieldException ignored) {
-                cls = cls.getSuperclass();
-            }
-        }
-        return null;
     }
 }

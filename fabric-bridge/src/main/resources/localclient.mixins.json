@@ -1,1 +1,0 @@
-{"required":true,"package":"local.mixin","compatibilityLevel":"JAVA_21","client":["WindowMixin","SprintMixin"],"injectors":{"defaultRequire":1}}

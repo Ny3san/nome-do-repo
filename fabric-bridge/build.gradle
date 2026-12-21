@@ -1,18 +1,37 @@
-plugins { id 'net.fabricmc.fabric-loom-remap' version '1.19-SNAPSHOT' }
-version='1.0'
-group='local.client'
-dependencies {
- minecraft 'com.mojang:minecraft:1.21.11'
- mappings loom.officialMojangMappings()
- modImplementation 'net.fabricmc:fabric-loader:0.20.1'
- modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
- compileOnly 'org.ow2.asm:asm:9.8'
+plugins {
+    id 'java-library'
 }
-java.toolchain.languageVersion=JavaLanguageVersion.of(21)
 
-if (providers.gradleProperty("diagnosticPanel").isPresent()) {
-    sourceSets.main.java.setSrcDirs(["src/diagnostic/java"])
-    sourceSets.main.resources.setSrcDirs(["src/diagnostic/resources"])
-    layout.buildDirectory.set(file("build/diagnostic"))
-    base.archivesName = "dir-diagnostics"
+version = '1.0'
+group = 'local.client'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // ASM is bundled into the bridge JAR so the vanilla client does not need
+    // Fabric Loader (or any other provider of org.objectweb.asm) at runtime.
+    implementation 'org.ow2.asm:asm:9.8'
+}
+
+jar {
+    archiveFileName = 'fabric-bridge-1.0.jar'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class'
+    manifest {
+        attributes(
+            'Implementation-Title': 'Local Client Bridge',
+            'Implementation-Version': project.version
+        )
+    }
 }

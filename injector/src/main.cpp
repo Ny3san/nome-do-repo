@@ -13,7 +13,7 @@
 void print_header() {
     std::cout << "\n"
               << "=================================================\n"
-              << "INJECTOR v1.0 - Fabric Dynamic Code Loader\n"
+              << "INJECTOR v1.0 - Dir Client Injector\n"
               << "=================================================\n\n";
 }
 

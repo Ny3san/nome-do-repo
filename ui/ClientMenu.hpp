@@ -407,7 +407,7 @@ inline bool menu(Runtime& r,int w,int h) {
         row(c,m,click,false,y,"Menu key","Right Shift opens and closes this menu",dt,"st1");
         y+=62;
         heading("Runtime",y); y+=26;
-        std::string info=std::string("Minecraft 1.21.11  |  ABI 4  |  ")+(r.local?"Private world":"Read only");
+        std::string info=std::string("Minecraft 1.21.11 vanilla  |  ABI 5  |  ")+(r.local?"Private world":"Read only");
         row(c,m,click,false,y,"Status",info.c_str(),dt,"st0");
         y+=62;
         row(c,m,click,false,y,"Stop runtime","Disables modules and restores game state. The DLL stays loaded until Minecraft exits.",dt,"st2");

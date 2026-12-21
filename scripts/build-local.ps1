@@ -9,7 +9,7 @@ clang++ -std=c++17 -static -O2 -DNDEBUG -Wall -Wextra -Werror Modules.cpp Regist
 if ($LASTEXITCODE) { throw "Core test build failed" }
 & .\build\m5-final\core_tests.exe
 if ($LASTEXITCODE) { throw "Core tests failed" }
-Copy-Item fabric-bridge/build/libs/fabric-bridge-1.0.jar,attach-helper/build/libs/attach-helper.jar,compatibility.json,imgui-1.91.9b/LICENSE.txt build/m5-final/
+Copy-Item fabric-bridge/build/libs/fabric-bridge-1.0.jar,compatibility.json,imgui-1.91.9b/LICENSE.txt build/m5-final/
 javac -cp build/m5-final/fabric-bridge-1.0.jar -d build/m5-tests BrightnessTest.java
 if ($LASTEXITCODE) { throw "Brightness test compilation failed" }
 java -cp "build/m5-tests;build/m5-final/fabric-bridge-1.0.jar" BrightnessTest

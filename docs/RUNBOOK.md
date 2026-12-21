@@ -3,13 +3,13 @@
 Uso exclusivo em mundos locais privados, em um perfil de desenvolvimento seu. Não use em servidores de terceiros.
 
 ## Requisitos
-Windows x64 · Java 21 x64 · Minecraft 1.21.11 · Fabric Loader 0.20.1 · Fabric API 0.141.7+1.21.11 (ver `compatibility.json`).
+Windows x64 · Java 21 x64 · Minecraft 1.21.11 vanilla (ver `compatibility.json`).
 
 ## Instalação
 1. Verifique os hashes: `Get-FileHash <arquivo> -Algorithm SHA256` e compare com `SHA256SUMS`.
-2. Copie `fabric-bridge-1.0.jar` e a Fabric API para a pasta `mods` do perfil de teste.
-3. Inicie o perfil com os argumentos de JVM `-XX:+EnableDynamicAgentLoading` e entre em um mundo.
-4. Em outro terminal, com o JDK 21: `java -jar attach-helper.jar` lista os PIDs candidatos (confira PID e linha de comando). Depois: `java -jar attach-helper.jar <PID> <caminho absoluto de client-native.dll>`.
+2. Coloque `injector.exe`, `client-native.dll` e `fabric-bridge-1.0.jar` na mesma pasta.
+3. Inicie Minecraft 1.21.11 e entre em um mundo local.
+4. Em outro terminal: `injector.exe --find minecraft` lista os PIDs candidatos (confira PID e linha de comando). Depois: `injector.exe --inject <PID> client-native.dll`.
 
 ## Uso
 - **Shift direito** abre/fecha o painel. Esc fecha a tela.
@@ -21,8 +21,8 @@ Windows x64 · Java 21 x64 · Minecraft 1.21.11 · Fabric Loader 0.20.1 · Fabri
 **Stop runtime** desativa módulos, restaura o brilho original e libera o ImGui. A DLL fica residente até fechar o jogo. Reiniciar a mesma compilação é permitido depois de um Stop concluído; trocar DLL ou ponte exige reiniciar o jogo.
 
 ## Diagnóstico
-- Log nativo: `%LOCALAPPDATA%\LocalClient\runtime.log` (estágio e erro da carga; `Running ABI 4` indica sucesso).
-- Falhas comuns: `Invalid ABI option` / `Bridge ABI mismatch` → DLL e JAR de compilações diferentes; carga negada → faltou `-XX:+EnableDynamicAgentLoading`; nada acontece → ponte não está em `mods`.
+- Log nativo: `%LOCALAPPDATA%\LocalClient\runtime.log` (estágio e erro da carga; `Running ABI 5` indica sucesso).
+- Falhas comuns: `Invalid ABI option` / `Bridge ABI mismatch` → DLL e JAR de compilações diferentes; carga negada → verifique privilégios do processo; nada acontece → JAR não está ao lado da DLL.
 - `client-native.pdb.sym` (artefato de desenvolvedor, não distribuído com o pacote) contém símbolos para depurar falhas nativas.
 
 ## Limitações conhecidas
