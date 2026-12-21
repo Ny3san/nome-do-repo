@@ -8,3 +8,10 @@ dependencies {
  modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
 }
 java.toolchain.languageVersion=JavaLanguageVersion.of(21)
+
+if (providers.gradleProperty("diagnosticPanel").isPresent()) {
+    sourceSets.main.java.setSrcDirs(["src/diagnostic/java"])
+    sourceSets.main.resources.setSrcDirs(["src/diagnostic/resources"])
+    layout.buildDirectory.set(file("build/diagnostic"))
+    base.archivesName = "dir-diagnostics"
+}

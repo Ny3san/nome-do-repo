@@ -15,4 +15,9 @@ target_include_directories(dir-loader PRIVATE
   ${IMGUI_DIR}/backends
 )
 
-target_link_libraries(dir-loader PRIVATE d3d11 dxgi dwmapi)
+target_link_libraries(dir-loader PRIVATE d3d11 dxgi dwmapi d3dcompiler)
+
+# Ship a self-contained loader. Without these flags clang links libc++ and
+# libunwind as DLLs, which makes the executable fail on machines that do not
+# have the LLVM toolchain installed.
+target_link_options(dir-loader PRIVATE -static -static-libgcc -static-libstdc++ -lc++ -lc++abi -lunwind)

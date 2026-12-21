@@ -246,11 +246,46 @@ static DWORD WINAPI InjectThreadProc(LPVOID) {
 // Resolve DLL path (same directory as loader)
 // ============================================================
 static void ResolveDllPath() {
-    GetModuleFileNameA(nullptr, g_dllPath, MAX_PATH);
-    char* slash = strrchr(g_dllPath, '\\');
-    if (slash) strcpy_s(slash + 1, MAX_PATH - (size_t)(slash + 1 - g_dllPath), "client-native.dll");
-    DWORD attr = GetFileAttributesA(g_dllPath);
-    g_dllFound = (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY));
+    char exePath[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, exePath, MAX_PATH);
+
+    // Prefer the directory of the loader, but also accept launching it from a
+    // staging/build directory. This keeps the UI usable when the exe and DLL
+    // were produced by different build steps.
+    char candidates[5][MAX_PATH] = {};
+    strncpy_s(candidates[0], exePath, _TRUNCATE);
+    char* slash = strrchr(candidates[0], '\\');
+    if (slash) strcpy_s(slash + 1, MAX_PATH - (size_t)(slash + 1 - candidates[0]), "client-native.dll");
+    GetCurrentDirectoryA(MAX_PATH, candidates[1]);
+    size_t cwdLen = strlen(candidates[1]);
+    if (cwdLen && candidates[1][cwdLen - 1] != '\\') strcat_s(candidates[1], "\\");
+    strcat_s(candidates[1], "client-native.dll");
+    strncpy_s(candidates[2], exePath, _TRUNCATE);
+    slash = strrchr(candidates[2], '\\');
+    if (slash) {
+        *slash = '\0';
+        slash = strrchr(candidates[2], '\\');
+        if (slash) strcpy_s(slash + 1, MAX_PATH - (size_t)(slash + 1 - candidates[2]), "client-native.dll");
+    }
+    // Development builds keep the native agent in build/m7/stage or build/ui.
+    // Resolve relative to the executable so launching from Explorer works too.
+    strncpy_s(candidates[3], exePath, _TRUNCATE);
+    slash = strrchr(candidates[3], '\\');
+    if (slash) strcpy_s(slash + 1, MAX_PATH - (size_t)(slash + 1 - candidates[3]), "build\\m7\\stage\\client-native.dll");
+    strncpy_s(candidates[4], exePath, _TRUNCATE);
+    slash = strrchr(candidates[4], '\\');
+    if (slash) strcpy_s(slash + 1, MAX_PATH - (size_t)(slash + 1 - candidates[4]), "build\\ui\\client-native.dll");
+
+    for (const auto& candidate : candidates) {
+        DWORD attr = GetFileAttributesA(candidate);
+        if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            strncpy_s(g_dllPath, candidate, _TRUNCATE);
+            g_dllFound = true;
+            return;
+        }
+    }
+    g_dllFound = false;
+    strncpy_s(g_dllPath, candidates[0], _TRUNCATE);
 }
 
 // ============================================================
