@@ -1,5 +1,6 @@
 package dev.pitufos.client.module;
 
+import dev.pitufos.client.modules.combat.AutoHitCrystal;
 import dev.pitufos.client.modules.combat.AutoMace;
 import dev.pitufos.client.modules.combat.OverTotem;
 import dev.pitufos.client.modules.DrDonut.BaseFinder;
@@ -19,6 +20,7 @@ public final class ModuleManager {
     private final boolean[] keyWasDown = new boolean[512];
 
     public ModuleManager() {
+        modules.add(new AutoHitCrystal());
         modules.add(new AutoMace());
         modules.add(new OverTotem());
         modules.add(new Fly());
