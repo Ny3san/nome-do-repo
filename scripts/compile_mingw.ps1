@@ -8,9 +8,9 @@ param(
 # Configurar ambiente
 $env:PATH = "C:\mingw64\bin;$env:PATH"
 
-$SrcDir = "src"
-$BuildDir = $Config
-$ObjDir = "obj_$Config"
+$SrcDir = "injector/src"
+$BuildDir = "injector/$Config"
+$ObjDir = "injector/obj_$Config"
 
 # Flags de compilacao
 $CxxFlags = @(
@@ -19,7 +19,7 @@ $CxxFlags = @(
     "-std=c++17",
     "-D_WIN32_WINNT=0x0601",
     "-DUNICODE", "-D_UNICODE",
-    "-Iinclude"  # Adicionar diretório de headers local
+    "-Inative-agent/include"
 )
 
 $LinkFlags = @(
@@ -42,10 +42,10 @@ Write-Host ""
 Write-Host "[BUILD] Compilando: injector.exe (Fase 1+2+3)" -ForegroundColor Yellow
 
 $sourceFiles = @(
-    "src/main.cpp",
-    "src/process_finder.cpp",
-    "src/dll_injector.cpp",
-    "src/jvm_bridge.cpp"
+    "injector/src/main.cpp",
+    "injector/src/process_finder.cpp",
+    "injector/src/dll_injector.cpp",
+    "native-agent/src/jvm_bridge.cpp"
 )
 
 $objFiles = @()
@@ -78,8 +78,8 @@ Write-Host ""
 Write-Host "[BUILD] Compilando: process_finder_test.exe" -ForegroundColor Yellow
 
 $testSources = @(
-    "src/process_finder.cpp",
-    "src/process_finder_test.cpp"
+    "injector/src/process_finder.cpp",
+    "tests/process_finder_test.cpp"
 )
 
 $testObjs = @()
@@ -117,9 +117,9 @@ Write-Host ""
 Write-Host "[BUILD] Compilando: dll_injector_test.exe" -ForegroundColor Yellow
 
 $di_testSources = @(
-    "src/process_finder.cpp",
-    "src/dll_injector.cpp",
-    "src/dll_injector_test.cpp"
+    "injector/src/process_finder.cpp",
+    "injector/src/dll_injector.cpp",
+    "tests/dll_injector_test.cpp"
 )
 
 $di_testObjs = @()
@@ -157,8 +157,8 @@ Write-Host ""
 Write-Host "[BUILD] Compilando: jvm_bridge_test.exe" -ForegroundColor Yellow
 
 $jvm_testSources = @(
-    "src/jvm_bridge.cpp",
-    "src/jvm_bridge_test.cpp"
+    "native-agent/src/jvm_bridge.cpp",
+    "tests/jvm_bridge_test.cpp"
 )
 
 $jvm_testObjs = @()

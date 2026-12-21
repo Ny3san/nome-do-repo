@@ -58,7 +58,7 @@ set_target_properties(injector.exe PROPERTIES
 # Target de testes
 add_executable(process_finder_test
     src/process_finder.cpp
-    src/process_finder_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/process_finder_test.cpp
 )
 
 target_include_directories(process_finder_test PRIVATE
@@ -86,7 +86,7 @@ set_target_properties(process_finder_test PROPERTIES
 add_executable(dll_injector_test
     src/process_finder.cpp
     src/dll_injector.cpp
-    src/dll_injector_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/dll_injector_test.cpp
 )
 
 target_include_directories(dll_injector_test PRIVATE

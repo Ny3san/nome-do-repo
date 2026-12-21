@@ -2,6 +2,7 @@
 *.dll
 *.exe
 *.log
+*.o
 .gradle/
 build/
 jdk21*/
@@ -10,5 +11,8 @@ run/
 dist/
 fabric-bridge/run/
 fabric-bridge/build/
+attach-helper/build/
+injector/Release/
+injector/obj_*/
 *.mp4
 frames/
