@@ -10,86 +10,13 @@
 #include <fstream>
 #include <algorithm>
 
-void print_header() {
-    std::cout << "\n"
-              << "=================================================\n"
-              << "INJECTOR v1.0 - Dir Client Injector\n"
-              << "=================================================\n\n";
-}
-
-void print_usage() {
-    std::cout << "Uso: injector.exe [opções]\n\n"
-              << "Opções:\n"
-              << "  --help                Mostra esta ajuda\n"
-              << "  --test                Roda testes de descoberta de processo\n"
-              << "  --find [hint]         Busca processo Java (hint: 'minecraft', 'java', ou PID)\n"
-              << "  --inject <pid> <dll>  Injeta DLL e aguarda UI_READY rc=0 (timeout 15s)\n"
-              << "\n"
-              << "Exemplos:\n"
-              << "  injector.exe --find minecraft\n"
-              << "  injector.exe --find java\n"
-              << "  injector.exe --find 12345\n"
-              << "  injector.exe --test\n"
-              << "\n";
-}
-
-void cmd_find(const std::string& hint) {
-    std::cout << "\n[*] Buscando processo: '" << hint << "'\n";
-
-    auto [error, candidates] = process_finder_search(hint, true);
-
-    std::cout << "[*] Resultado: ";
-
-    switch (error) {
-        case PF_OK:
-            std::cout << "PID único encontrado\n";
-            break;
-        case PF_MULTIPLE_CANDIDATES:
-            std::cout << "Múltiplos candidatos\n";
-            break;
-        case PF_NO_CANDIDATES:
-            std::cout << "Nenhum candidato encontrado\n";
-            break;
-        case PF_PRIVILEGE_WARNING:
-            std::cout << "Encontrado, mas privilégios insuficientes (aviso)\n";
-            break;
-        case PF_SNAPSHOT_FAILED:
-            std::cout << "Falha ao criar snapshot de processos\n";
-            return;
-        default:
-            std::cout << "Erro desconhecido (0x" << std::hex << error << std::dec << ")\n";
-            return;
-    }
-
-    if (candidates.empty()) {
-        std::cout << "[!] Nenhum processo candidato.\n";
-        return;
-    }
-
-    std::cout << "[*] Candidatos encontrados: " << candidates.size() << "\n\n";
-
-    for (size_t i = 0; i < candidates.size(); ++i) {
-        const auto& cand = candidates[i];
-        std::cout << "  [" << i << "] PID: " << std::setw(6) << cand.pid
-                  << "  Name: " << cand.name
-                  << "  Priority: " << cand.priority << "\n";
-
-        bool is_x64 = process_finder_is_x64(cand.pid);
-        bool has_priv = process_finder_check_privileges(cand.pid);
-        bool has_jvm = process_finder_has_jvm_dll(cand.pid);
-
-        std::cout << "       x64: " << (is_x64 ? "✓" : "✗")
-                  << "  Acesso: " << (has_priv ? "✓" : "△")
-                  << "  JVM: " << (has_jvm ? "✓" : "✗") << "\n";
-    }
-
-    std::cout << "\n[+] Primeira opção (Priority 0) recomendada: PID "
-              << candidates[0].pid << "\n";
-
-    if (error == PF_MULTIPLE_CANDIDATES) {
-        std::cout << "[!] Use: injector.exe --inject " << candidates[0].pid
-                  << " <dll_path> para injetar na primeira opção\n";
-    }
+static std::string get_exe_dir() {
+    char buf[MAX_PATH];
+    DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return ".";
+    std::string path(buf, n);
+    size_t pos = path.find_last_of("\\/");
+    return (pos != std::string::npos) ? path.substr(0, pos) : ".";
 }
 
 static std::wstring runtime_log_path() {
@@ -130,7 +57,6 @@ static bool parse_log_event(const std::string& line, std::string& phase, int& rc
         if (e > s) {
             size_t r = line.find("rc=", e);
             if (r != std::string::npos) {
-                // Between phase name and rc= only whitespace is expected.
                 bool only_space = true;
                 for (size_t i = e; i < r; ++i) {
                     if (!std::isspace((unsigned char)line[i])) { only_space = false; break; }
@@ -150,58 +76,28 @@ static bool parse_log_event(const std::string& line, std::string& phase, int& rc
     return false;
 }
 
-int cmd_inject(const std::string& pid_str, const std::string& dll_path) {
-    std::cout << "\n[*] Fase 2: Carregamento de DLL Nativa\n";
+void print_header() {
+    std::cout << "\n"
+              << "=================================================\n"
+              << "  Dir Client Injector v2.0\n"
+              << "=================================================\n\n";
+}
 
-    DWORD pid = 0;
-    try {
-        pid = std::stoul(pid_str);
-    } catch (...) {
-        std::cout << "[!] PID invalido: " << pid_str << "\n";
-        return 1;
-    }
+void print_usage() {
+    std::cout << "Uso:\n\n"
+              << "  injector.exe              Modo automatico: acha Minecraft e injeta\n"
+              << "  injector.exe --find       Busca processos Java/Minecraft\n"
+              << "  injector.exe --test       Testes de descoberta de processo\n"
+              << "  injector.exe --help       Mostra esta ajuda\n\n"
+              << "No modo automatico, o injector:\n"
+              << "  1. Busca javaw.exe com jvm.dll (Minecraft)\n"
+              << "  2. Injeta client-native.dll (do mesmo diretorio)\n"
+              << "  3. Aguarda UI_READY rc=0 (timeout 15s)\n\n";
+}
 
-    std::cout << "[*] Parametros:\n"
-              << "    PID: " << pid << "\n"
-              << "    DLL: " << dll_path << "\n";
-
-    std::cout << "\n[*] Validando processo alvo...\n";
-    if (!process_finder_is_x64(pid)) {
-        std::cout << "[!] Processo nao eh x64\n";
-        return 1;
-    }
-    std::cout << "[+] Processo eh x64\n";
-    if (!process_finder_has_jvm_dll(pid)) {
-        std::cout << "[!] Processo nao tem jvm.dll (nao eh Java?)\n";
-        return 1;
-    }
-    std::cout << "[+] Processo tem jvm.dll\n";
-
-    const std::wstring logPath = runtime_log_path();
+int watch_log(DWORD pid, const std::wstring& logPath) {
     const std::string logPathUtf8 = wide_to_utf8(logPath);
     uint64_t offset = file_size_of(logPath);
-
-    std::cout << "\n[*] Injetando DLL...\n";
-    DllInjectorResult result = dll_injector_load(pid, dll_path, 5000);
-    if (result.error == DI_ACCESS_DENIED) {
-        std::cout << "[!] Acesso negado; tentando com privilegios minimos...\n";
-        DllInjectorResult result2 = dll_injector_load_minimal_privileges(pid, dll_path, 5000);
-        result = result2;
-    }
-
-    std::cout << "[*] Resultado: 0x" << std::hex << result.error << std::dec << "\n"
-              << "[*] Mensagem: " << result.error_msg << "\n";
-    if (result.error != DI_OK) {
-        std::cout << "\n========== RESUMO DA INJECAO ==========\n"
-                  << "PID: " << pid << "\n"
-                  << "Status da injecao DLL: FALHA (0x" << std::hex << result.error << std::dec << ")\n"
-                  << "Ultima fase: (nenhuma - DLL nao carregada)\n"
-                  << "Codigo rc: n/a\n"
-                  << "Log: " << logPathUtf8 << "\n";
-        return 1;
-    }
-    std::cout << "[+] DLL injetada com sucesso! Handle remoto: 0x"
-              << std::hex << (uintptr_t)result.remote_handle << std::dec << "\n";
 
     DWORD timeout_ms = 15000;
     {
@@ -213,7 +109,7 @@ int cmd_inject(const std::string& pid_str, const std::string& dll_path) {
         }
     }
 
-    std::cout << "[*] Aguardando UI_READY rc=0 em runtime.log (timeout " << timeout_ms << " ms)...\n";
+    std::cout << "[*] Aguardando bootstrap (timeout " << timeout_ms / 1000 << "s)...\n";
 
     const DWORD startTick = GetTickCount();
     std::string pending;
@@ -232,7 +128,7 @@ int cmd_inject(const std::string& pid_str, const std::string& dll_path) {
         lastPhase = phase;
         lastRc = rc;
         havePhase = true;
-        std::cout << "[log] phase=" << phase << " rc=" << rc << "\n";
+        std::cout << "    phase=" << phase << " rc=" << rc << "\n";
         if (phase == "UI_READY" && rc == 0) success = true;
         if (rc != 0 && phase != "WINDOW_TRANSFORM") {
             lastErrorPhase = phase;
@@ -243,7 +139,7 @@ int cmd_inject(const std::string& pid_str, const std::string& dll_path) {
 
     while (!success && (GetTickCount() - startTick) < timeout_ms) {
         uint64_t size = file_size_of(logPath);
-        if (size < offset) offset = 0; // log rotated/truncated
+        if (size < offset) offset = 0;
         if (size > offset) {
             FILE* f = _wfopen(logPath.c_str(), L"rb");
             if (f) {
@@ -271,95 +167,154 @@ int cmd_inject(const std::string& pid_str, const std::string& dll_path) {
         process_line(pending);
     }
 
-    std::cout << "\n========== RESUMO DA INJECAO ==========\n"
-              << "PID: " << pid << "\n"
-              << "Status da injecao DLL: OK (handle 0x"
-              << std::hex << (uintptr_t)result.remote_handle << std::dec << ")\n"
-              << "Status da UI: " << (success ? "SUCESSO - UI_READY rc=0" : "FALHA - UI_READY rc=0 nao atingido") << "\n"
-              << "Ultima fase: " << (havePhase ? lastPhase : std::string("(nenhuma)")) << "\n"
-              << "Codigo rc: " << (havePhase ? std::to_string(lastRc) : std::string("n/a")) << "\n";
-    if (!success && !lastErrorPhase.empty()) {
-        std::cout << "Ultimo erro: phase=" << lastErrorPhase << " rc=" << lastErrorRc << "\n";
-        std::cout << "Linha do log: " << lastErrorLine << "\n";
+    std::cout << "\n========================================\n";
+    if (success) {
+        std::cout << "  SUCESSO - Dir Client ativo!\n";
+        std::cout << "  Use Right Shift para abrir o menu.\n";
+    } else {
+        std::cout << "  FALHA - UI_READY nao atingido\n";
+        if (havePhase)
+            std::cout << "  Ultima fase: " << lastPhase << " rc=" << lastRc << "\n";
+        if (!lastErrorPhase.empty())
+            std::cout << "  Erro: phase=" << lastErrorPhase << " rc=" << lastErrorRc << "\n";
+        std::cout << "  Log: " << logPathUtf8 << "\n";
     }
-    std::cout << "Log: " << logPathUtf8 << "\n"
-              << "=======================================\n";
+    std::cout << "========================================\n";
 
-    if (!success) {
-        std::cout << "[!] Falha: UI_READY rc=0 nao foi atingido em " << timeout_ms << " ms.\n";
-        return 1;
-    }
-    std::cout << "[+] Sucesso: ponte Java carregada e painel pronto (UI_READY rc=0).\n";
-    return 0;
+    return success ? 0 : 1;
 }
 
-void cmd_test() {
-    std::cout << "\n[*] Rodando testes de descoberta de processo...\n";
+int cmd_auto() {
+    std::string dir = get_exe_dir();
+    std::string dll_path = dir + "\\client-native.dll";
 
-    std::cout << "\n--- TEST 1: Buscar 'java' ---\n";
-    auto [err1, cand1] = process_finder_search("java", true);
-    std::cout << "Resultado: 0x" << std::hex << err1 << std::dec << " (" << cand1.size() << " candidatos)\n";
+    DWORD attribs = GetFileAttributesA(dll_path.c_str());
+    if (attribs == INVALID_FILE_ATTRIBUTES) {
+        std::cout << "[!] client-native.dll nao encontrada em:\n    " << dll_path << "\n";
+        std::cout << "[!] Coloque injector.exe na mesma pasta que client-native.dll\n";
+        return 1;
+    }
+    std::cout << "[+] DLL: " << dll_path << "\n";
 
-    std::cout << "\n--- TEST 2: Buscar 'minecraft' ---\n";
-    auto [err2, cand2] = process_finder_search("minecraft", true);
-    std::cout << "Resultado: 0x" << std::hex << err2 << std::dec << " (" << cand2.size() << " candidatos)\n";
-    if (!cand2.empty()) {
-        for (const auto& c : cand2) {
-            std::cout << "  - PID " << c.pid << " (" << c.name << ")\n";
+    std::cout << "[*] Buscando Minecraft (javaw.exe com jvm.dll)...\n";
+
+    auto [error, candidates] = process_finder_search("minecraft", true);
+
+    if (candidates.empty()) {
+        auto [err2, cand2] = process_finder_search("java", true);
+        if (!cand2.empty()) {
+            candidates = std::move(cand2);
+            error = err2;
         }
     }
 
-    std::cout << "\n--- TEST 3: Validação x64 (self) ---\n";
+    if (candidates.empty()) {
+        std::cout << "\n[!] Minecraft nao encontrado.\n"
+                  << "[!] Abra o Minecraft primeiro, entre em um mundo, e rode novamente.\n";
+        return 1;
+    }
+
+    DWORD pid = candidates[0].pid;
+    std::cout << "[+] Encontrado: PID " << pid << " (" << candidates[0].name << ")\n";
+
+    if (!process_finder_is_x64(pid)) {
+        std::cout << "[!] Processo nao eh x64.\n";
+        return 1;
+    }
+
+    const std::wstring logPath = runtime_log_path();
+
+    std::cout << "[*] Injetando DLL...\n";
+    DllInjectorResult result = dll_injector_load(pid, dll_path, 5000);
+    if (result.error == DI_ACCESS_DENIED) {
+        std::cout << "[!] Acesso negado, tentando privilegios minimos...\n";
+        result = dll_injector_load_minimal_privileges(pid, dll_path, 5000);
+    }
+
+    if (result.error != DI_OK) {
+        std::cout << "[!] Falha na injecao: " << result.error_msg << "\n";
+        if (result.error == DI_ACCESS_DENIED)
+            std::cout << "[!] Tente rodar como Administrador.\n";
+        return 1;
+    }
+
+    std::cout << "[+] DLL injetada! Aguardando bootstrap...\n\n";
+    return watch_log(pid, logPath);
+}
+
+void cmd_find() {
+    std::cout << "[*] Buscando processos Java...\n\n";
+
+    const char* hints[] = { "minecraft", "java" };
+    std::vector<DWORD> seen;
+    bool found_any = false;
+
+    for (const char* hint : hints) {
+        auto [error, candidates] = process_finder_search(hint, true);
+        for (const auto& cand : candidates) {
+            if (std::find(seen.begin(), seen.end(), cand.pid) != seen.end()) continue;
+            seen.push_back(cand.pid);
+
+            bool is_x64 = process_finder_is_x64(cand.pid);
+            bool has_priv = process_finder_check_privileges(cand.pid);
+            bool has_jvm = process_finder_has_jvm_dll(cand.pid);
+
+            std::cout << "  PID " << std::setw(6) << cand.pid
+                      << "  " << cand.name
+                      << "  x64:" << (is_x64 ? "sim" : "nao")
+                      << "  acesso:" << (has_priv ? "sim" : "nao")
+                      << "  jvm:" << (has_jvm ? "sim" : "nao") << "\n";
+            found_any = true;
+        }
+    }
+
+    if (!found_any)
+        std::cout << "  Nenhum processo Java encontrado.\n";
+}
+
+void cmd_test() {
+    std::cout << "[*] Rodando testes de descoberta de processo...\n";
+
+    std::cout << "\n--- Buscar 'java' ---\n";
+    auto [err1, cand1] = process_finder_search("java", true);
+    std::cout << "Resultado: 0x" << std::hex << err1 << std::dec << " (" << cand1.size() << " candidatos)\n";
+
+    std::cout << "\n--- Buscar 'minecraft' ---\n";
+    auto [err2, cand2] = process_finder_search("minecraft", true);
+    std::cout << "Resultado: 0x" << std::hex << err2 << std::dec << " (" << cand2.size() << " candidatos)\n";
+    for (const auto& c : cand2)
+        std::cout << "  - PID " << c.pid << " (" << c.name << ")\n";
+
+    std::cout << "\n--- Validacao x64 (self) ---\n";
     DWORD my_pid = GetCurrentProcessId();
-    bool is_x64 = process_finder_is_x64(my_pid);
-    std::cout << "Processo PID " << my_pid << " é x64: " << (is_x64 ? "SIM" : "NÃO") << "\n";
+    std::cout << "PID " << my_pid << " x64: " << (process_finder_is_x64(my_pid) ? "SIM" : "NAO") << "\n";
 
-    std::cout << "\n--- TEST 4: Busca por PID específico ---\n";
-    auto [err4, cand4] = process_finder_search(std::to_string(my_pid), false);
-    std::cout << "Resultado buscando PID " << my_pid << ": 0x" << std::hex << err4 << std::dec
-              << " (" << cand4.size() << " candidatos)\n";
-
-    std::cout << "\n[+] Testes concluídos.\n";
+    std::cout << "\n[+] Testes concluidos.\n";
 }
 
 int main(int argc, char* argv[]) {
     print_header();
 
     if (argc < 2) {
-        print_usage();
-        return 0;
+        int rc = cmd_auto();
+        std::cout << "\nPressione Enter para fechar...";
+        std::cin.get();
+        return rc;
     }
 
     std::string cmd = argv[1];
 
     if (cmd == "--help" || cmd == "-h") {
         print_usage();
-        return 0;
-    }
-    else if (cmd == "--test") {
+    } else if (cmd == "--find") {
+        cmd_find();
+    } else if (cmd == "--test") {
         cmd_test();
-        return 0;
-    }
-    else if (cmd == "--find") {
-        if (argc < 3) {
-            std::cout << "[!] Faltou argumento: injector.exe --find <hint>\n";
-            return 1;
-        }
-        cmd_find(argv[2]);
-        return 0;
-    }
-    else if (cmd == "--inject") {
-        if (argc < 4) {
-            std::cout << "[!] Faltou argumento: injector.exe --inject <pid> <dll_path>\n";
-            std::cout << "\nExemplo:\n"
-                      << "  injector.exe --inject 12345 C:\\client-native.dll\n";
-            return 1;
-        }
-        return cmd_inject(argv[2], argv[3]);
-    }
-    else {
+    } else {
         std::cout << "[!] Comando desconhecido: " << cmd << "\n";
         print_usage();
         return 1;
     }
+
+    return 0;
 }
