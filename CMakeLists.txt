@@ -11,7 +11,7 @@ set(IMGUI_DIR ${CMAKE_SOURCE_DIR}/third_party/imgui-1.91.9b)
 add_library(client_core STATIC modules/Modules.cpp modules/RegisterModules.cpp)
 target_include_directories(client_core PUBLIC modules config ui)
 
-add_library(client_bridge OBJECT native-agent/src/dllmain.cpp)
+add_library(client_bridge OBJECT native-agent/src/dllmain.cpp native-agent/src/fabric_inject.cpp)
 target_include_directories(client_bridge PRIVATE native-agent/src)
 target_link_libraries(client_bridge PRIVATE JNI::JNI client_core)
 
@@ -27,6 +27,7 @@ set_target_properties(client_native PROPERTIES PREFIX "" OUTPUT_NAME client-nati
 target_link_libraries(client_native PRIVATE client_render client_core)
 
 add_subdirectory(injector)
+add_subdirectory(loader)
 
 enable_testing()
 add_executable(core_tests tests/tests.cpp)
