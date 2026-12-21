@@ -1,0 +1,149 @@
+COMO ADICIONAR UM MODULO MANUALMENTE (Los Pitufos, Minecraft 26.2)
+====================================================================
+
+Um modulo e uma classe Java que:
+  1. estende a classe Module,
+  2. declara as configuracoes (settings) no topo,
+  3. reage a eventos (ligar, desligar, tick, render 3D).
+
+Depois ele precisa ser registrado no ModuleManager para aparecer na GUI.
+
+
+PASSO 1 - Escolha a categoria
+-----------------------------
+As categorias ficam em module/Category.java:
+
+    COMBAT, MOVEMENT, PLAYER, VISUAL, DRDONUT
+
+Cada categoria tem uma pasta em modules/:
+
+    modules/combat/      -> COMBAT
+    modules/movement/    -> MOVEMENT
+    modules/player/      -> PLAYER
+    modules/visual/      -> VISUAL
+    modules/DrDonut/     -> DRDONUT
+
+Coloque o arquivo na pasta da categoria e use o pacote correspondente:
+
+    package dev.pitufos.client.modules.combat;     (para COMBAT)
+
+
+PASSO 2 - Crie o arquivo
+------------------------
+Exemplo: modules/DrDonut/RosquinhaTurbo.java
+
+    package dev.pitufos.client.modules.DrDonut;
+
+    import dev.pitufos.client.module.Category;
+    import dev.pitufos.client.module.Module;
+    import dev.pitufos.client.setting.BoolSetting;
+    import dev.pitufos.client.setting.NumberSetting;
+
+    public class RosquinhaTurbo extends Module {
+
+        // Configuracoes: aparecem automaticamente na GUI e sao salvas no config.
+        private final NumberSetting velocidade =
+            add(new NumberSetting("Velocidade", 1.0, 0.1, 5.0, 0.1));
+        private final BoolSetting apenasNoChao =
+            add(new BoolSetting("Apenas no chao", true).desc("So funciona com os pes no chao."));
+
+        public RosquinhaTurbo() {
+            // nome do modulo, descricao, categoria, grupo (titulo da secao na lista)
+            super("RosquinhaTurbo",
+                  "Descricao curta do que o modulo faz.",
+                  Category.DRDONUT,
+                  "Movimento");
+        }
+
+        // Chamado a cada tick (20 vezes por segundo) enquanto o modulo esta ligado.
+        @Override
+        public void onTick() {
+            if (mc.player == null || mc.level == null) return;
+            if (apenasNoChao.on() && !mc.player.onGround()) return;
+
+            // seu codigo aqui; velocidade.dbl() le o valor atual do slider
+        }
+
+        // Chamado quando o modulo liga.
+        @Override
+        public void onEnable() { }
+
+        // Chamado quando o modulo desliga. Limpe estado aqui.
+        @Override
+        public void onDisable() { }
+    }
+
+
+TIPOS DE CONFIGURACAO
+---------------------
+    new BoolSetting("Nome", true)                              -> liga/desliga; leitura: .on()
+    new NumberSetting("Nome", 1.0, min, max, passo)            -> slider; leitura: .dbl(), .flt(), .intValue()
+    new NumberSetting("Nome", 64, 8, 320, 8).suffix("m")       -> slider com unidade no fim
+    new ModeSetting("Nome", "Opcao", new String[]{"A","B"})    -> lista; leitura: .get(), .is("A")
+    new ColorSetting("Nome", "#RRGGBB")                        -> cor em hex; "#RRGGBBAA" inclui alpha; leitura: .argb()
+    new HeaderSetting("Titulo")                                -> so um cabecalho visual
+
+Extras (encadeados depois do construtor):
+    .desc("texto")                       -> dica mostrada na GUI
+    campo.visibleWhen(() -> outro.on())  -> so mostra quando a condicao for verdadeira
+
+Regra: o nome de cada configuracao precisa ser unico dentro do modulo,
+porque ele e usado como chave no arquivo de config.
+
+
+PASSO 3 - Registre o modulo
+---------------------------
+Abra module/ModuleManager.java. No topo, adicione o import:
+
+    import dev.pitufos.client.modules.DrDonut.RosquinhaTurbo;
+
+No construtor, adicione a linha:
+
+    public ModuleManager() {
+        modules.add(new AutoMace());
+        modules.add(new StorageESP());
+        modules.add(new SpawnerFinder());
+        modules.add(new RosquinhaTurbo());   // <- novo
+    }
+
+
+PASSO 4 - Icone da categoria (so se criar categoria nova)
+---------------------------------------------------------
+A GUI busca o icone pelo nome da categoria (Icons.valueOf(cat.name())).
+Se criar uma categoria nova, crie tambem um item com o mesmo nome em
+gui/Icons.java e um desenho no metodo paint(). Sem isso, a GUI quebra.
+
+
+PASSO 5 - Compile e teste
+-------------------------
+    ./gradlew build
+    ./gradlew runClient
+
+No jogo, abra a GUI com RightShift, escolha a categoria e ligue o modulo.
+Para atribuir uma tecla, use a GUI do proprio modulo.
+
+
+DESENHAR NO MUNDO (ESP, linhas, caixas)
+---------------------------------------
+Sobrescreva onRender3d com o parametro LevelRenderContext:
+
+    import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+
+    @Override
+    public void onRender3d(LevelRenderContext ctx) {
+        // use Render3D.begin(ctx, cameraPos, atravesDeParedes) e batch.outline / batch.fill / batch.line
+        // veja modules/visual/StorageESP.java ou SpawnerFinder.java como exemplo completo
+    }
+
+Regra de desempenho: nao crie objetos novos dentro de onRender3d
+(veja CLAUDE.md). Para varrer blocos ou entidades, use ChunkScan
+(render/ChunkScan.java) em vez de percorrer tudo a cada tick.
+
+
+CHECKLIST RAPIDO
+----------------
+[ ] Arquivo na pasta da categoria, com o pacote certo
+[ ] Construtor chama super(nome, descricao, Category.X, grupo)
+[ ] Settings declaradas com add(...) e nomes unicos
+[ ] Registrado em ModuleManager (import + modules.add)
+[ ] ./gradlew build passa

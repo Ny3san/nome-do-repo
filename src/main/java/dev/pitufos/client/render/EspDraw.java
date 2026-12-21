@@ -1,0 +1,66 @@
+package dev.pitufos.client.render;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Camera;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+
+/** Shared helpers for the ESP style modules. */
+public final class EspDraw {
+    public static final String[] STYLES = {"Outline", "Fill", "Both"};
+
+    public static Vec3 cameraPos() {
+        Camera cam = Minecraft.getInstance().gameRenderer.mainCamera();
+        return cam.position();
+    }
+
+    /** Point slightly in front of the camera, used as the origin of tracers. */
+    public static Vec3 tracerOrigin() {
+        Camera cam = Minecraft.getInstance().gameRenderer.mainCamera();
+        Vector3f fwd = new Vector3f(0, 0, -1).rotate(cam.rotation());
+        Vec3 p = cam.position();
+        return new Vec3(p.x + fwd.x * 0.6, p.y + fwd.y * 0.6, p.z + fwd.z * 0.6);
+    }
+
+    /**
+     * @param distFade 0..1 multiplier applied to alpha (1 = fully visible)
+     */
+    public static void target(Render3D.Batch batch, AABB box, String style, int outline, int fill, float lineWidth,
+                              boolean tracer, int tracerColor, Vec3 tracerFrom, float distFade) {
+        if (!style.equals("Fill")) batch.outline(box, Colors.mulAlpha(outline, distFade), lineWidth);
+        if (!style.equals("Outline")) batch.fill(box, Colors.mulAlpha(fill, distFade));
+        if (tracer) batch.line(tracerFrom, box.getCenter(), Colors.mulAlpha(tracerColor, distFade), Math.max(1f, lineWidth * 0.75f));
+    }
+
+    /** Per-frame camera snapshot used to skip targets that cannot be on screen. */
+    public static final class View {
+        public final Vec3 cam;
+        private final double fx, fy, fz;
+        public double fx() { return fx; }
+        public double fy() { return fy; }
+        public double fz() { return fz; }
+
+        private View() {
+            Camera c = Minecraft.getInstance().gameRenderer.mainCamera();
+            cam = c.position();
+            Vector3f f = new Vector3f(0, 0, -1).rotate(c.rotation());
+            fx = f.x; fy = f.y; fz = f.z;
+        }
+
+        /** Squared distance from the camera to a point. */
+        public double dist2(double x, double y, double z) {
+            double dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        /** False when the point lies behind the camera plane by more than {@code margin} blocks. */
+        public boolean inFront(double x, double y, double z, double margin) {
+            return (x - cam.x) * fx + (y - cam.y) * fy + (z - cam.z) * fz > -margin;
+        }
+    }
+
+    public static View view() { return new View(); }
+
+    private EspDraw() {}
+}

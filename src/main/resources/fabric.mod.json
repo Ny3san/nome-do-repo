@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "pitufosclient",
+  "version": "${version}",
+  "name": "Los Pitufos",
+  "description": "Los Pitufos with ClickGUI, StorageESP, SpawnerFinder, AutoMace, Base Finder, Fullbright, Freecam and Fly.",
+  "mixins": ["pitufosclient.mixins.json"],
+  "authors": ["Pitufos"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.pitufos.client.PitufosClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
