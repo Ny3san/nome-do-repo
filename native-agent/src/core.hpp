@@ -58,6 +58,7 @@ struct Runtime {
     }
 };
 bool draw(Runtime&,int,int,double,double,bool,bool);
+bool ui_ready();
 void cleanup();
 void sendInput(int);
 void profileTick(Runtime&,bool);

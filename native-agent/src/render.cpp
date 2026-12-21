@@ -7,6 +7,7 @@
 #include <GL/gl.h>
 static ImGuiContext* context;
 static bool ready;
+bool ui_ready() { return context != nullptr && ready; }
 #include "ProfileUI.hpp"
 #include "ClientMenu.hpp"
 void sendInput(int code) {
@@ -47,7 +48,7 @@ bool draw(Runtime& r,int w,int h,double x,double y,bool down,bool open) {
         ready=ImGui_ImplOpenGL3_Init("#version 150");
     }
     ImGui::SetCurrentContext(context);
-    if (!ready) { ImGui::SetCurrentContext(old); return true; }
+    if (!ready) { ImGui::SetCurrentContext(old); return false; }
     auto& io=ImGui::GetIO();
     io.DisplaySize={(float)w,(float)h};
     using Clock=std::chrono::steady_clock;

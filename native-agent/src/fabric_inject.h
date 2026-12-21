@@ -4,14 +4,16 @@
 #include <windows.h>
 
 struct InjectContext {
-    JavaVM*    vm;
-    JNIEnv*    env;
-    jvmtiEnv*  jvmti;
-    HMODULE    dll;
-    jobject    knot_loader;       // global ref: KnotClassLoader instance
-    jclass     dispatch_class;    // global ref: local.Dispatch
-    jclass     transformer_class; // global ref: local.ClassTransformer
-    char       jar_path[MAX_PATH];
+    JavaVM*    vm = nullptr;
+    JNIEnv*    env = nullptr;
+    jvmtiEnv*  jvmti = nullptr;
+    HMODULE    dll = nullptr;
+    jobject    knot_loader = nullptr;       // global ref: KnotClassLoader instance
+    jclass     bootstrap_class = nullptr;   // global ref: local.Bootstrap
+    jclass     dispatch_class = nullptr;    // global ref: local.Dispatch
+    jclass     transformer_class = nullptr; // global ref: local.ClassTransformer
+    bool       attached_thread = false;
+    char       jar_path[MAX_PATH] = {0};
 };
 
 // Full injection pipeline — called from a worker thread.
@@ -19,9 +21,12 @@ struct InjectContext {
 // Logs every step to %LOCALAPPDATA%\LocalClient\runtime.log
 int inject_run(HMODULE dll_handle);
 
-// Log helper (also used by dllmain.cpp)
+// Structured logging helpers (also used by dllmain.cpp)
 void inject_log(int code, const char* message);
+void inject_log_phase(int phase_num, const char* phase_name, int rc, const char* detail);
 
-// Defined in dllmain.cpp: registers native methods, creates Manager,
-// sets running=true and Dispatch.active=true. Thread-safe (takes gate lock).
+// Defined in dllmain.cpp: registers native methods and validates Dispatch ABI.
+int register_natives(JNIEnv* env, jclass dispatch_class);
+
+// Defined in dllmain.cpp: creates Manager, sets running=true and Dispatch.active=true.
 int activate_runtime(JNIEnv* env, jclass dispatch_class);
