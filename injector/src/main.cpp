@@ -129,7 +129,7 @@ int watch_log(DWORD pid, const std::wstring& logPath) {
         lastRc = rc;
         havePhase = true;
         std::cout << "    phase=" << phase << " rc=" << rc << "\n";
-        if (phase == "UI_READY" && rc == 0) success = true;
+        if ((phase == "UI_READY" || phase == "INJECT_DONE") && rc == 0) success = true;
         if (rc != 0 && phase != "WINDOW_TRANSFORM") {
             lastErrorPhase = phase;
             lastErrorRc = rc;
@@ -172,7 +172,7 @@ int watch_log(DWORD pid, const std::wstring& logPath) {
         std::cout << "  SUCESSO - Dir Client ativo!\n";
         std::cout << "  Use Right Shift para abrir o menu.\n";
     } else {
-        std::cout << "  FALHA - UI_READY nao atingido\n";
+        std::cout << "  FALHA - bootstrap nao completou\n";
         if (havePhase)
             std::cout << "  Ultima fase: " << lastPhase << " rc=" << lastRc << "\n";
         if (!lastErrorPhase.empty())
