@@ -18,6 +18,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -162,9 +163,8 @@ public final class AutoHitCrystal extends Module {
             if (rotationTicks < yawSteps.intValue()) return;
         }
         if (ticksWaiting++ < stepDelay) return;
-        BlockPos crystalPos = obsTarget;
-        if (raycastCheck.on() && !canSee(p, Vec3.atCenterOf(crystalPos).add(0, 1, 0))) { resetCycle(); return; }
-        placeBlock(p, crystalPos);
+        if (raycastCheck.on() && !canSee(p, Vec3.atCenterOf(obsTarget).add(0, 1, 0))) { resetCycle(); return; }
+        placeCrystalOn(p, obsTarget);
         phase = Phase.ATTACK_CRYSTAL;
         ticksWaiting = 0;
         stepDelay = jitteredDelay();
@@ -267,20 +267,27 @@ public final class AutoHitCrystal extends Module {
     // --- Interaction helpers ---
 
     private void placeBlock(LocalPlayer p, BlockPos pos) {
-        Direction placeFace = findPlaceFace(pos);
-        if (placeFace == null) return;
-        BlockPos neighbor = pos.relative(placeFace);
-        BlockHitResult hit = new BlockHitResult(
-                Vec3.atCenterOf(neighbor).add(Vec3.atLowerCornerOf(placeFace.getOpposite().getUnitVec3i()).scale(0.5)),
-                placeFace.getOpposite(), neighbor, false);
-        mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit);
+        // find a solid neighbor to click against
+        for (Direction d : Direction.values()) {
+            BlockPos neighbor = pos.relative(d);
+            if (mc.level.getBlockState(neighbor).isAir()) continue;
+            // click the face of the neighbor that faces the target pos
+            Direction clickFace = d.getOpposite();
+            Vec3 hitVec = Vec3.atCenterOf(neighbor).add(
+                    clickFace.getStepX() * 0.5,
+                    clickFace.getStepY() * 0.5,
+                    clickFace.getStepZ() * 0.5);
+            BlockHitResult hit = new BlockHitResult(hitVec, clickFace, neighbor, false);
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit);
+            return;
+        }
     }
 
-    private Direction findPlaceFace(BlockPos pos) {
-        for (Direction d : Direction.values()) {
-            if (!mc.level.getBlockState(pos.relative(d)).isAir()) return d;
-        }
-        return null;
+    private void placeCrystalOn(LocalPlayer p, BlockPos obsPos) {
+        // crystal is placed by right-clicking the TOP face of the obsidian block
+        Vec3 hitVec = Vec3.atBottomCenterOf(obsPos.above());
+        BlockHitResult hit = new BlockHitResult(hitVec, Direction.UP, obsPos, false);
+        mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit);
     }
 
     private void switchSlotVisibly(LocalPlayer p, int slot) {
@@ -359,7 +366,7 @@ public final class AutoHitCrystal extends Module {
                             box.minY + (box.maxY - box.minY) * y,
                             box.minZ + (box.maxZ - box.minZ) * z);
                     total++;
-                    ClipContext ctx = new ClipContext(point, source, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (Entity) null);
+                    ClipContext ctx = new ClipContext(point, source, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty());
                     if (mc.level.clip(ctx).getType() == HitResult.Type.MISS) hit++;
                 }
             }
