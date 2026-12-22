@@ -5,10 +5,12 @@ import dev.pitufos.client.modules.combat.AutoMace;
 import dev.pitufos.client.modules.combat.OverTotem;
 import dev.pitufos.client.modules.DrDonut.BaseFinder;
 import dev.pitufos.client.modules.movement.Fly;
+import dev.pitufos.client.modules.DrDonut.ChunkFinder;
 import dev.pitufos.client.modules.visual.Fullbright;
 import dev.pitufos.client.modules.visual.Freecam;
-import dev.pitufos.client.modules.visual.SpawnerFinder;
-import dev.pitufos.client.modules.visual.StorageESP;
+import dev.pitufos.client.modules.visual.PlayerESP;
+import dev.pitufos.client.modules.DrDonut.SpawnerFinder;
+import dev.pitufos.client.modules.DrDonut.StorageESP;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -29,6 +31,8 @@ public final class ModuleManager {
         modules.add(new Fullbright());
         modules.add(new Freecam());
         modules.add(new BaseFinder());
+        modules.add(new ChunkFinder());
+        modules.add(new PlayerESP());
     }
 
     public List<Module> all() { return modules; }
