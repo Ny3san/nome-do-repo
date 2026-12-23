@@ -29,14 +29,14 @@ public class ClickGuiScreen extends Screen {
 
     private static final int TEXT = 0xFFF0F1F2;
     private static final int TEXT_SOFT = 0xFFDADCDD;
-    private static final int TEXT_DIM = 0xFF929598;
+    private static final int TEXT_DIM = 0xFFABB1C2;
     private static final int TEXT_FAINT = 0xFF74777A;
     // The inset fill sits over the rim. Let both layers follow the panel's shade.
-    private static final int CARD = 0x180F1113;
-    private static final int CARD_HOVER = 0x075E6062;
-    private static final int CARD_SELECTED = 0x9E17191B;
-    private static final int BORDER = 0x0BFFFFFF;
-    private static final int BORDER_SELECTED = 0x38FFFFFF;
+    private static final int CARD = 0x76141822;
+    private static final int CARD_HOVER = 0xA1272C3A;
+    private static final int CARD_SELECTED = 0xEB232C40;
+    private static final int BORDER = 0x15FFFFFF;
+    private static final int BORDER_SELECTED = 0x508FAFFF;
     private static final int PANEL_RADIUS = 11, ROW_RADIUS = 9;
     private static final int WINDOW_W = 662, WINDOW_H = 371;
     private static final int SWITCH_W = 16, SWITCH_H = 8;
@@ -105,7 +105,7 @@ public class ClickGuiScreen extends Screen {
         roundedSurface(c, x, y, w, h, r, color, color, 0);
     }
 
-    private void roundedSurface(GuiGraphicsExtractor c, int x, int y, int w, int h, int r, int top, int bottom, int shadeStart) {
+    public static void roundedSurface(GuiGraphicsExtractor c, int x, int y, int w, int h, int r, int top, int bottom, int shadeStart) {
         if (w <= 0 || h <= 0) return;
         r = Math.min(r, Math.min(w, h) / 2);
         if (r <= 0) { c.fill(x, y, x + w, y + h, top); return; }
@@ -131,7 +131,7 @@ public class ClickGuiScreen extends Screen {
     private void panel(GuiGraphicsExtractor c, int x, int y, int w, int h, int rgb) {
         roundedSurface(c, x, y, w, h, PANEL_RADIUS, 0x12FFFFFF, 0x04FFFFFF, h / 4);
         roundedSurface(c, x + 1, y + 1, w - 2, h - 2, PANEL_RADIUS - 1,
-            surface(rgb, 1f), surface(0x07090A, 1f), h / 4);
+            surface(rgb, 0.45f), surface(0x0A0B12, 0.62f), h / 4);
     }
 
     private void card(GuiGraphicsExtractor c, int x, int y, int w, int h, int r, int fill, int border) {
@@ -208,7 +208,7 @@ public class ClickGuiScreen extends Screen {
         openAnim = Math.min(1f, openAnim + dt / 0.28f);
         float ease = 1f - (float) Math.pow(1f - openAnim, 3);
         UiAtlas.prepare();
-        uiScale = Math.min(1.45f, Math.min((float) width / WINDOW_W, (float) height / WINDOW_H));
+        uiScale = Math.min(1.45f, Math.min((float) width / (WINDOW_W + 24), (float) height / (WINDOW_H + 24)));
         vw = Math.round(width / uiScale); vh = Math.round(height / uiScale);
         mouseX = Math.round(mx / uiScale); mouseY = Math.round(my / uiScale);
         hits.clear();
@@ -229,21 +229,21 @@ public class ClickGuiScreen extends Screen {
 
         roundedSurface(c, wx, wy, ww, wh, 14, 0x13FFFFFF, 0x05000000, wh / 3);
         roundedSurface(c, wx + 1, wy + 1, ww - 2, wh - 2, 13,
-            0xFF191B1D, 0xFF040506, wh / 3);
+            surface(0x23263A, 0.68f), surface(0x07080E, 0.82f), wh / 3);
 
         int pad = 7;
         int ix = wx + pad, iy = wy + pad, iw = ww - pad * 2;
         int hh = 28;
-        drawHeader(c, ix + 2, iy, iw - 4, hh);
+        drawHeader(c, ix, iy, iw, hh);
 
         int bodyY = iy + hh + 6;
-        int bodyH = wy + wh - 4 - bodyY;
-        int sw = 148;
+        int bodyH = wy + wh - pad - bodyY;
+        int sw = 136;
         drawSidebar(c, ix, bodyY, sw, bodyH);
 
         int cx = ix + sw + pad;
         int cw = iw - sw - pad;
-        int drawerW = drawer == Drawer.NONE ? 0 : 176;
+        int drawerW = drawer == Drawer.NONE ? 0 : 220;
         int mainW = cw - (drawerW > 0 ? drawerW + pad : 0);
         drawModules(c, cx, bodyY, mainW, bodyH);
         if (drawerW > 0) {
@@ -262,26 +262,27 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void drawHeader(GuiGraphicsExtractor c, int x, int y, int w, int h) {
-        rr(c, x, y, w, h, 10, 0x08FFFFFF);
-        roundedSurface(c, x + 1, y + 1, w - 2, h - 2, 9, surface(0x202223, 1f), surface(0x1A1C1D, 1f), 0);
-        UiAtlas.sprite(c, Icons.LOGO.ordinal(), x + 9, y + 6, 16, TEXT);
-        textScaled(c, PitufosClient.NAME, x + 28, y + 10, 0xFFFFFFFF, 1.05f);
+        int center = y + h / 2;
+        UiAtlas.sprite(c, Icons.LOGO.ordinal(), x + 8, center - 8, 16, TEXT);
+        textScaled(c, PitufosClient.NAME, x + 29, center - 4, TEXT, 1.05f);
 
-        String mid = PitufosClient.modules().activeCount() + " ACTIVE";
-        int mw = tws(mid, 0.8f);
-        int mxp = x + (w - mw) / 2 + 5;
-        UiAtlas.sprite(c, Icons.DISC.ordinal(), mxp - 10, y + h / 2 - 1, 3, TEXT);
-        textScaled(c, mid, mxp, y + (h - 6) / 2, TEXT_DIM, 0.8f);
+        int active = PitufosClient.modules().activeCount();
+        String mid = active + " active";
+        int badgeW = tws(mid, 0.85f) + 24;
+        int left = x + (w - badgeW) / 2;
+        rr(c, left, center - 8, badgeW, 16, 8, 0x16FFFFFF);
+        UiAtlas.sprite(c, Icons.DISC.ordinal(), left + 7, center - 2, 4, active > 0 ? accent() : TEXT_DIM);
+        textScaled(c, mid, left + 16, center - 3, TEXT, 0.85f);
 
         if (GuiSettings.SHOW_PERF.on()) {
             Minecraft mc = Minecraft.getInstance();
             String perf = "FPS: " + mc.getFps() + "   \u00B7   VSync: " + (mc.options.enableVsync().get() ? "On" : "Off");
-            textScaled(c, perf, x + w - tws(perf, 0.8f) - 12, y + (h - 6) / 2, TEXT_DIM, 0.8f);
+            textScaled(c, perf, x + w - tws(perf, 0.85f) - 9, center - 3, TEXT_SOFT, 0.85f);
         }
     }
 
     private void drawSidebar(GuiGraphicsExtractor c, int x, int y, int w, int h) {
-        panel(c, x, y, w, h, 0x232527);
+        panel(c, x, y, w, h, 0x2A2D42);
         int px = x + 4, pw = w - 8;
         textScaled(c, "Client categories", px + 4, y + 6, TEXT_FAINT, 0.76f);
         int cy = y + 20;
@@ -289,6 +290,7 @@ public class ClickGuiScreen extends Screen {
             sideButton(c, px, cy, pw, 22, cat.label, Icons.valueOf(cat.name()), cat == category,
                 PitufosClient.modules().inCategory(cat).size(), cat, () -> {
                     category = cat; listScroll = 0; search = ""; searchFocus = false;
+                    if (drawer == Drawer.MODULE && selected != null && selected.category != cat) setDrawer(Drawer.NONE);
                 });
             cy += 25;
         }
@@ -303,8 +305,9 @@ public class ClickGuiScreen extends Screen {
         sideButton(c, px, sy + 41, pw, 20, "Friends", Icons.FRIENDS, drawer == Drawer.FRIENDS, -1, "friends", () -> openDrawer(Drawer.FRIENDS));
         sideButton(c, px, sy + 64, pw, 20, "Settings", Icons.SETTINGS, drawer == Drawer.SETTINGS, -1, "settings", () -> openDrawer(Drawer.SETTINGS));
 
-        card(c, x + 7, uy, w - 14, 36, 10, 0xFF111315, 0xFF16181A);
-        c.blit(RenderPipelines.GUI_TEXTURED, AVATAR, x + 14, uy + 7, 0, 0, 22, 22, 34, 34, 34, 34);
+        card(c, x + 7, uy, w - 14, 36, 10, 0x52000000, 0x14FFFFFF);
+        if (!DiscordAvatar.draw(c, x + 14, uy + 7, 22))
+            c.blit(RenderPipelines.GUI_TEXTURED, AVATAR, x + 14, uy + 7, 0, 0, 22, 22, 34, 34, 34, 34);
         textScaled(c, trim(user, w - 67), x + 42, uy + 10, 0xFFBBBDC0, 0.95f);
         textScaled(c, PitufosClient.NAME + " user", x + 42, uy + 20, TEXT_FAINT, 0.76f);
         UiAtlas.sprite(c, Icons.DISC.ordinal(), x + w - 17, uy + 9, 3, 0xFFAAADAF);
@@ -325,8 +328,8 @@ public class ClickGuiScreen extends Screen {
                 matrix.pushMatrix();
                 matrix.translate(x, y + h);
                 matrix.rotate(-(float) Math.PI / 2);
-                roundedSurface(c, 0, 0, h, w, h / 2, Colors.mulAlpha(0xFF454749, t), Colors.mulAlpha(0xFF333537, t), 0);
-                roundedSurface(c, 1, 1, h - 2, w - 2, h / 2 - 1, Colors.mulAlpha(0xFF3C3E40, t), Colors.mulAlpha(0xFF2A2C2E, t), 0);
+                roundedSurface(c, 0, 0, h, w, h / 2, Colors.mulAlpha(0x38FFFFFF, t), Colors.mulAlpha(0x14FFFFFF, t), 0);
+                roundedSurface(c, 1, 1, h - 2, w - 2, h / 2 - 1, Colors.mulAlpha(0x24FFFFFF, t), Colors.mulAlpha(0x0CFFFFFF, t), 0);
                 matrix.popMatrix();
             } else rr(c, x, y, w, h, h / 2, Colors.mulAlpha(0x10FFFFFF, t));
         } else if (hov) rr(c, x, y, w, h, h / 2, 0x0CFFFFFF);
@@ -348,23 +351,25 @@ public class ClickGuiScreen extends Screen {
     private List<Module> visibleModules() {
         List<Module> out = new ArrayList<>();
         String q = search.trim().toLowerCase(Locale.ROOT);
-        for (Module m : PitufosClient.modules().inCategory(category)) {
-            if (q.isEmpty() || m.name.toLowerCase(Locale.ROOT).contains(q) || m.description.toLowerCase(Locale.ROOT).contains(q)) out.add(m);
+        if (q.isEmpty()) return PitufosClient.modules().inCategory(category);
+        for (Module m : PitufosClient.modules().all()) {
+            if ((m.name + " " + m.displayName + " " + m.description + " " + m.category.label + " " + m.group)
+                    .toLowerCase(Locale.ROOT).contains(q)) out.add(m);
         }
         return out;
     }
 
     private void drawModules(GuiGraphicsExtractor c, int x, int y, int w, int h) {
-        panel(c, x, y, w, h, 0x252729);
-        int px = x + 9, pw = w - 18;
+        panel(c, x, y, w, h, 0x2A2D42);
+        int px = x + 5, pw = w - 11;
         int sh = 22;
         List<Module> mods = visibleModules();
-        card(c, px, y + 8, pw, sh, sh / 2, 0xFF2E3032, searchFocus ? BORDER_SELECTED : 0xFF37393B);
+        card(c, px, y + 8, pw, sh, 8, 0x52000000, searchFocus ? BORDER_SELECTED : 0x14FFFFFF);
         Icons.draw(c, Icons.SEARCH, px + 8, y + 14, TEXT_DIM);
-        String shown = search.isEmpty() ? "Search " + category.label + " modules..." : search;
+        String shown = search.isEmpty() ? "Search all modules..." : search;
         String cursor = searchFocus && (System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "";
         textScaled(c, trim(shown, pw - 58) + (search.isEmpty() ? "" : cursor), px + 25, y + 15,
-            search.isEmpty() ? 0xFF6E7174 : TEXT, 0.96f);
+            search.isEmpty() ? 0xFFADB1C2 : TEXT, 0.96f);
         String cnt = Integer.toString(mods.size());
         int cw = Math.max(12, tws(cnt, 0.75f) + 4);
         rr(c, px + pw - cw - 7, y + 13, cw, 12, 6, 0x08FFFFFF);
@@ -372,8 +377,6 @@ public class ClickGuiScreen extends Screen {
         hit(px, y + 8, pw, sh, () -> { searchFocus = true; friendFocus = false; });
 
         int ly1 = y + 8 + sh + 9, ly2 = y + h - 6;
-        px -= 4;
-        pw += 7;
         clipY1 = ly1; clipY2 = ly2;
         c.enableScissor(px - 2, ly1, px + pw + 2, ly2);
 
@@ -386,10 +389,11 @@ public class ClickGuiScreen extends Screen {
             text(c, msg, px + (pw - tw(msg)) / 2, ly1 + 30, TEXT_FAINT);
         }
         for (Module m : mods) {
-            if (!Objects.equals(lastGroup, m.group)) {
-                lastGroup = m.group;
-                textScaled(c, m.group, px + 2, cy + 5, TEXT_DIM, 0.84f);
-                c.fill(px + 2, cy + 16, px + pw - 2, cy + 17, 0x0AFFFFFF);
+            String group = search.isBlank() ? m.group : m.category.label + " / " + m.group;
+            if (!Objects.equals(lastGroup, group)) {
+                lastGroup = group;
+                textScaled(c, group, px + 4, cy + 5, TEXT_SOFT, 0.88f);
+                c.fill(px + tws(group, 0.88f) + 11, cy + 9, px + pw - 5, cy + 10, 0x1AFFFFFF);
                 cy += 20;
             }
             drawModuleCard(c, m, px, cy, pw, rowH);
@@ -413,7 +417,8 @@ public class ClickGuiScreen extends Screen {
         int nameY = showDesc ? y + 8 : y + (h - 8) / 2;
         String bind = m.bind >= 0 ? "[" + keyName(m.bind) + "]" : "";
         int maxW = w - 46;
-        String name = trim(m.name, maxW - tws(bind, 0.8f) - 3);
+        if (m.isEnabled()) rr(c, x + 4, y + 9, 2, h - 18, 1, accent());
+        String name = trim(m.displayName, maxW - tws(bind, 0.8f) - 3);
         text(c, name, x + 11, nameY, TEXT);
         if (!bind.isEmpty()) textScaled(c, bind, x + 13 + tw(name), nameY + 1, TEXT_DIM, 0.8f);
         if (showDesc) {
@@ -439,7 +444,7 @@ public class ClickGuiScreen extends Screen {
 
     /** Draws drawer card + title block; returns the y where scrollable content starts. */
     private int drawerFrame(GuiGraphicsExtractor c, int x, int y, int w, int h, String title, String subtitle, Runnable gear) {
-        panel(c, x, y, w, h, 0x252729);
+        panel(c, x, y, w, h, 0x2A2D42);
         int px = x + 12;
         text(c, trim(title, w - 54), px, y + 13, TEXT);
         textScaled(c, trim(subtitle, w - 54), px, y + 25, TEXT_DIM, 0.85f);
@@ -470,14 +475,18 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void drawModuleDrawer(GuiGraphicsExtractor c, int x, int y, int w, int h, Module m) {
-        int top = drawerFrame(c, x, y, w, h, m.name, m.category.label, () -> { m.resetSettings(); ConfigManager.save(); });
+        int top = drawerFrame(c, x, y, w, h, m.displayName, m.category.label + " / " + m.group, () -> { m.resetSettings(); ConfigManager.save(); });
         int px = x + 12, pw = w - 24;
         beginScroll(c, x, top, w, y + h - 6);
         int cy = top - (int) drawerScroll, start = cy;
-        textScaled(c, "General", px, cy, TEXT_DIM, 0.85f);
-        cy += 14;
         cy = rowToggle(c, px, cy, pw, "Enabled", "en:" + m.name, m.isEnabled(), () -> { m.toggle(); ConfigManager.save(); });
-        cy = rowBind(c, px, cy, pw, m);
+        cy = rowBind(c, px, cy, pw, m) + 5;
+        if (m.previewHeight() > 0) {
+            m.drawPreview(c, px, cy, pw);
+            int previewY = cy;
+            hit(px, cy, pw, m.previewHeight(), () -> { m.previewClick(mouseX - px, mouseY - previewY, pw); ConfigManager.save(); });
+            cy += m.previewHeight();
+        }
         cy = drawSettingRows(c, px, cy, pw, m.settings, m.name);
         endScroll(c, x, w, cy - start + 6);
     }
@@ -488,6 +497,12 @@ public class ClickGuiScreen extends Screen {
         beginScroll(c, x, top, w, y + h - 6);
         int cy = top - (int) drawerScroll, start = cy;
         cy = drawSettingRows(c, px, cy, pw, GuiSettings.ALL, "gui");
+        actionButton(c, px, cy + 4, pw, 26, "Sync Discord", DiscordAvatar::sync);
+        cy += 34;
+        if (!DiscordAvatar.status().isEmpty()) {
+            text(c, trim(DiscordAvatar.status(), pw), px, cy, TEXT_SOFT);
+            cy += 12;
+        }
         endScroll(c, x, w, cy - start + 6);
     }
 
@@ -521,7 +536,7 @@ public class ClickGuiScreen extends Screen {
         textScaled(c, "Click here to add new friend", px + 40, top + 22, TEXT_DIM, 0.8f);
         hit(px, top, pw, 36, () -> { friendFocus = true; searchFocus = false; });
         int fy = top + 41, fh = 21;
-        card(c, px + 6, fy, pw - 12, fh, fh / 2, 0xFF333537, friendFocus ? BORDER_SELECTED : 0xFF3C3E40);
+        card(c, px + 6, fy, pw - 12, fh, fh / 2, 0x52000000, friendFocus ? BORDER_SELECTED : 0x1CFFFFFF);
         Icons.draw(c, Icons.USER_ADD, px + 12, fy + 4, TEXT_FAINT);
         String cur = friendFocus && (System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "";
         text(c, friendInput.isEmpty() ? "Paste name" : trim(friendInput, pw - 56) + cur, px + 26, fy + 5, friendInput.isEmpty() ? TEXT_FAINT : TEXT);
@@ -597,9 +612,14 @@ public class ClickGuiScreen extends Screen {
                 int h = 19;
                 text(c, trim(ms.name, w - 60), x, y + 5, TEXT_SOFT);
                 String v = ms.get();
-                text(c, v, x + w - tw(v), y + 5, hover(x, y, w, h) ? TEXT : TEXT_DIM);
+                rr(c, x + w - tw(v) - 13, y + 2, tw(v) + 13, 15, 5, hover(x, y, w, h) ? 0x30FFFFFF : 0x14FFFFFF);
+                text(c, v, x + w - tw(v) - 6, y + 5, TEXT);
                 hit(x, y, w, h, () -> ms.cycle(1), () -> ms.cycle(-1), null);
                 y += h;
+            } else if (s instanceof ItemListSetting is) {
+                actionButton(c, x, y + 2, w, 20, is.name + ": " + is.get().size() + " selected...",
+                    () -> Minecraft.getInstance().gui.setScreen(new ItemPickerScreen(this, is)));
+                y += 26;
             } else if (s instanceof ColorSetting cs) {
                 y = rowColor(c, x, y, w, cs, key);
             }
@@ -614,6 +634,7 @@ public class ClickGuiScreen extends Screen {
         int ty = y + 16;
         float p = Math.max(0f, Math.min(1f, progress));
         rr(c, x, ty, w, 2, 1, 0xFF414346);
+        rr(c, x, ty, Math.round((w - 6) * p) + 3, 2, 1, Colors.alpha(accent(), 190));
         rr(c, x + Math.round((w - 6) * p), ty - 2, 6, 6, 3, accent());
         final int fx = x, fw = w;
         hit(x, y + 8, w, h - 6, () -> {}, null, mx -> setter.accept((mx - fx) / (double) fw));
@@ -628,7 +649,7 @@ public class ClickGuiScreen extends Screen {
     private int hexField(GuiGraphicsExtractor c, int x, int y, int w, ColorSetting cs) {
         int h = 19;
         boolean editing = hexTarget == cs;
-        card(c, x, y + 1, w, h - 2, (h - 2) / 2, 0xFF333537, editing ? BORDER_SELECTED : 0xFF3C3E40);
+        card(c, x, y + 1, w, h - 2, (h - 2) / 2, 0x52000000, editing ? BORDER_SELECTED : 0x1CFFFFFF);
         String cur = editing && (System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "";
         text(c, "#", x + 8, y + 5, TEXT_FAINT);
         text(c, editing ? hexInput + cur : cs.hex().substring(1), x + 18, y + 5, TEXT);

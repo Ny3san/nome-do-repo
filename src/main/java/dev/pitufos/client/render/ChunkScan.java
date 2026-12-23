@@ -21,6 +21,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
  */
 public final class ChunkScan<T> {
     private static final int MAX_AGE = 10;
+    // block-by-block scans are the expensive ones: rescan rarely and stop after this long per pass
+    private static final int BLOCK_MAX_AGE = 50;
+    private static final long BLOCK_SCAN_NANOS = 2_000_000;
 
     private static final class Entry<T> {
         LevelChunk chunk;
@@ -50,7 +53,8 @@ public final class ChunkScan<T> {
         int remaining = blockScanBudget;
         int side = 2 * radius + 1;
         // Allow a complete sweep before refreshing, so outer chunks also get a turn.
-        int age = remaining > 0 ? Math.max(MAX_AGE, 1 + side * side / remaining) : MAX_AGE;
+        int age = remaining > 0 ? Math.max(BLOCK_MAX_AGE, 1 + side * side / remaining) : MAX_AGE;
+        long deadline = System.nanoTime() + BLOCK_SCAN_NANOS;
         for (var pos : BlockPos.spiralAround(new BlockPos(pcx, 0, pcz), radius, Direction.EAST, Direction.SOUTH)) {
             int cx = pos.getX(), cz = pos.getZ();
             ChunkAccess c = world.getChunk(cx, cz, ChunkStatus.FULL, false);
@@ -59,7 +63,7 @@ public final class ChunkScan<T> {
             int size = wc.getBlockEntities().size();
             Entry<T> e = cache.get(key);
             if (e == null || e.chunk != wc || e.size != size || pass - e.age >= age) {
-                if (blockScanBudget > 0 && remaining == 0) {
+                if (blockScanBudget > 0 && (remaining == 0 || remaining < blockScanBudget && System.nanoTime() > deadline)) {
                     if (e != null && e.chunk == wc && e.size == size) out.addAll(e.items);
                     continue;
                 }

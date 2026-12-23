@@ -8,11 +8,11 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Icons share the first row of the menu's glyph atlas. */
 enum Icons {
-    COMBAT, MOVEMENT, PLAYER, VISUAL, DRDONUT, CONFIGS, FRIENDS,
+    COMBAT, MOVEMENT, MISC, VISUAL, DRDONUT, CONFIGS, FRIENDS,
     SETTINGS, GEAR, SEARCH, USER_ADD, ENTER, LOGO, DISC;
 
     static void draw(GuiGraphicsExtractor c, Icons icon, int x, int y, int color) {
-        UiAtlas.sprite(c, icon.ordinal(), x, y, 9, color);
+        UiAtlas.sprite(c, icon.ordinal(), x, y, 9, icon == DRDONUT ? 0xFFFFFFFF : color);
     }
 
     void paint(Graphics2D g) {
@@ -41,16 +41,22 @@ enum Icons {
                 g.setStroke(new BasicStroke(4.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 line(g, 13, 8, 10, 13);
             }
-            case PLAYER, FRIENDS -> {
-                int x = this == PLAYER ? 12 : 9;
-                if (this == FRIENDS) {
-                    g.setComposite(AlphaComposite.SrcOver.derive(0.6f));
-                    g.fillOval(14, 5, 8, 8);
-                    shoulders(g, 16);
-                    g.setComposite(AlphaComposite.SrcOver);
+            case MISC -> {
+                g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                for (int row = 0; row < 3; row++) {
+                    int y = 5 + row * 7;
+                    int knob = row == 1 ? 16 : 8;
+                    line(g, 3, y, 21, y);
+                    g.fillOval(knob - 3, y - 3, 6, 6);
                 }
-                g.fillOval(x - 5, 2, 10, 10);
-                shoulders(g, x);
+            }
+            case FRIENDS -> {
+                g.setComposite(AlphaComposite.SrcOver.derive(0.6f));
+                g.fillOval(14, 5, 8, 8);
+                shoulders(g, 16);
+                g.setComposite(AlphaComposite.SrcOver);
+                g.fillOval(4, 2, 10, 10);
+                shoulders(g, 9);
             }
             case VISUAL -> {
                 Path2D eye = new Path2D.Float();

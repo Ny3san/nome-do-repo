@@ -1,16 +1,19 @@
 package dev.pitufos.client.module;
 
 import dev.pitufos.client.modules.combat.AutoHitCrystal;
+import dev.pitufos.client.render.Render3D;
 import dev.pitufos.client.modules.combat.AutoMace;
+import dev.pitufos.client.modules.combat.AutoShieldBreaker;
 import dev.pitufos.client.modules.combat.OverTotem;
 import dev.pitufos.client.modules.DrDonut.BaseFinder;
 import dev.pitufos.client.modules.movement.Fly;
-import dev.pitufos.client.modules.DrDonut.ChunkFinder;
+import dev.pitufos.client.modules.misc.AntiBot;
 import dev.pitufos.client.modules.visual.Fullbright;
 import dev.pitufos.client.modules.visual.Freecam;
 import dev.pitufos.client.modules.visual.PlayerESP;
+import dev.pitufos.client.modules.visual.ItemESP;
 import dev.pitufos.client.modules.DrDonut.SpawnerFinder;
-import dev.pitufos.client.modules.DrDonut.StorageESP;
+import dev.pitufos.client.modules.visual.StorageESP;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -24,15 +27,17 @@ public final class ModuleManager {
     public ModuleManager() {
         modules.add(new AutoHitCrystal());
         modules.add(new AutoMace());
+        modules.add(new AutoShieldBreaker());
         modules.add(new OverTotem());
         modules.add(new Fly());
+        modules.add(new AntiBot());
+        modules.add(new PlayerESP());
+        modules.add(new ItemESP());
         modules.add(new StorageESP());
-        modules.add(new SpawnerFinder());
         modules.add(new Fullbright());
         modules.add(new Freecam());
         modules.add(new BaseFinder());
-        modules.add(new ChunkFinder());
-        modules.add(new PlayerESP());
+        modules.add(new SpawnerFinder());
     }
 
     public List<Module> all() { return modules; }
@@ -67,6 +72,10 @@ public final class ModuleManager {
     }
 
     public void render3d(LevelRenderContext ctx) {
-        for (Module m : modules) if (m.isEnabled()) m.onRender3d(ctx);
+        try {
+            for (Module m : modules) if (m.isEnabled()) m.onRender3d(ctx);
+        } finally {
+            Render3D.finish();
+        }
     }
 }

@@ -6,11 +6,13 @@ import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public abstract class Module {
     protected static final Minecraft mc = Minecraft.getInstance();
 
     public final String name;
+    public final String displayName;
     public final String description;
     public final Category category;
     /** Section title shown in the list (e.g. "Crystal", "Sword"). */
@@ -21,6 +23,7 @@ public abstract class Module {
 
     protected Module(String name, String description, Category category, String group) {
         this.name = name;
+        this.displayName = name.replaceAll("([a-z])([A-Z])", "$1 $2");
         this.description = description;
         this.category = category;
         this.group = group;
@@ -42,6 +45,12 @@ public abstract class Module {
     public void onDisable() {}
     public void onTick() {}
     public void onRender3d(LevelRenderContext ctx) {}
+
+    /** Height of the picture above this module's settings; 0 = none. */
+    public int previewHeight() { return 0; }
+    public void drawPreview(GuiGraphicsExtractor gui, int x, int y, int width) {}
+    /** A click inside the preview, relative to its top-left corner. */
+    public void previewClick(int mouseX, int mouseY, int width) {}
 
     public void save(JsonObject o) {
         o.addProperty("enabled", enabled);

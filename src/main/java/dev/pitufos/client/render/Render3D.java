@@ -6,6 +6,11 @@ import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
+import net.minecraft.client.renderer.SubmitNodeCollection;
+import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase;
+import net.minecraft.client.renderer.feature.submit.SubmitNode;
+import dev.pitufos.client.memory.Layers;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
@@ -21,6 +26,49 @@ import java.util.Arrays;
  */
 public final class Render3D {
     private static RenderType linesWalls, linesDepth, quadsWalls, quadsDepth;
+
+    // Vanilla queues blended custom geometry before translucent terrain. Collect our
+    // through-wall submits separately and transfer only those to the final pass.
+    private static final class TopPass extends SubmitNodeCollection implements FeatureRenderPhase.Output {
+        private SubmitNodeCollection destination;
+
+        @Override public void accept(SubmitNode submit, boolean ordered) {
+            destination.alwaysOnTop.submit(submit);
+        }
+
+        void flush() {
+            if (destination == null) return;
+            translucentCustomGeometry.sortInto(this);
+            destination = null;
+        }
+    }
+
+    private static TopPass shapes, labels;
+
+    static {
+        Layers.onRelease(Layers.Layer.WORLD, () -> { shapes = null; labels = null; });
+    }
+
+    public static OrderedSubmitNodeCollector collector(LevelRenderContext ctx, boolean through, boolean label) {
+        if (!through) return ctx.submitNodeCollector();
+        TopPass pass = label ? labels : shapes;
+        if (pass == null || pass.destination == null) {
+            var destination = ctx.submitNodeCollector().order(label ? 1 : 0);
+            if (!(destination instanceof SubmitNodeCollection collection)) return destination;
+            if (pass == null) {
+                pass = new TopPass();
+                if (label) labels = pass;
+                else shapes = pass;
+            }
+            pass.destination = collection;
+        }
+        return pass;
+    }
+
+    public static void finish() {
+        if (shapes != null) shapes.flush();
+        if (labels != null) labels.flush();
+    }
 
     private static void init() {
         if (linesWalls != null) return;
@@ -116,6 +164,13 @@ public final class Render3D {
             quad(argb, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2); // east
         }
 
+        /** A free quad, corners in world coordinates, for flat camera-facing shapes. */
+        public void face(double x1, double z1, double x2, double z2, double y1, double y2, int argb) {
+            float ax = (float) (x1 - cam.x), az = (float) (z1 - cam.z), bx = (float) (x2 - cam.x), bz = (float) (z2 - cam.z);
+            float lo = (float) (y1 - cam.y), hi = (float) (y2 - cam.y);
+            quad(argb, ax, lo, az, bx, lo, bz, bx, hi, bz, ax, hi, az);
+        }
+
         private void quad(int c, float ax, float ay, float az, float bx, float by, float bz,
                           float cx, float cy, float cz, float dx, float dy, float dz) {
             int i = qn * 12;
@@ -127,7 +182,7 @@ public final class Render3D {
 
         /** Queues records built by the native library (see native/src/lib.rs for the layout). */
         public void drawRaw(java.nio.ByteBuffer lines, int lineCount, java.nio.ByteBuffer quads, int quadCount) {
-            var collector = ctx.submitNodeCollector();
+            var collector = collector(ctx, throughWalls, false);
             var pose = ctx.poseStack();
             if (quadCount > 0) {
                 collector.submitCustomGeometry(pose, throughWalls ? quadsWalls : quadsDepth, (p, vc) -> {
@@ -153,7 +208,7 @@ public final class Render3D {
 
         /** Hands everything queued in this batch to the level renderer. */
         public void draw() {
-            var collector = ctx.submitNodeCollector();
+            var collector = collector(ctx, throughWalls, false);
             var pose = ctx.poseStack();
             if (qn > 0) {
                 final float[] d = qd; final int[] c = qc; final int n = qn;

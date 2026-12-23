@@ -162,7 +162,7 @@ public final class HeadCache {
         }
     }
 
-    private static byte[] get(String url) throws IOException, InterruptedException {
+    static byte[] get(String url) throws IOException, InterruptedException {
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(8))
             .header("User-Agent", "PitufosClient")

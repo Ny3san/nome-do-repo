@@ -26,6 +26,10 @@ public final class TargetSet {
     ByteBuffer buffer() { return buf; }
 
     public void add(AABB b, int type, int dyeRgb) {
+        add(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, type, dyeRgb);
+    }
+
+    public void add(double x1, double y1, double z1, double x2, double y2, double z2, int type, int dyeRgb) {
         if ((n + 1) * REC > buf.capacity()) {
             ByteBuffer bigger = alloc(n * 2 + 16);
             buf.limit(n * REC);
@@ -35,8 +39,8 @@ public final class TargetSet {
             buf = bigger;
         }
         int o = n * REC;
-        buf.putDouble(o, b.minX).putDouble(o + 8, b.minY).putDouble(o + 16, b.minZ);
-        buf.putDouble(o + 24, b.maxX).putDouble(o + 32, b.maxY).putDouble(o + 40, b.maxZ);
+        buf.putDouble(o, x1).putDouble(o + 8, y1).putDouble(o + 16, z1);
+        buf.putDouble(o + 24, x2).putDouble(o + 32, y2).putDouble(o + 40, z2);
         buf.putInt(o + 48, type).putInt(o + 52, dyeRgb);
         n++;
     }

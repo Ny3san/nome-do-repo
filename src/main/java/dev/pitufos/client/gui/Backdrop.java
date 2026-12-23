@@ -98,10 +98,9 @@ final class Backdrop {
         if (closed) return;
         if (GuiSettings.FOG.on() || GuiSettings.PARTICLES.on()) ensureTexture();
         time += dt;
-        // Keep bright terrain out of the menu even with legacy dim settings.
-        c.fill(0, 0, w, h, (Math.round(238 * fade) << 24) | 0x121517);
-        int dim = Math.round(GuiSettings.DIM.flt() / 100f * 255 * fade);
-        c.fillGradient(0, 0, w, h, (dim << 24) | 0x101315, (dim << 24) | 0x07090A);
+        // light enough that the vanilla blur behind still reads through the glass
+        int dim = Math.round(GuiSettings.DIM.flt() / 100f * 150 * fade);
+        c.fillGradient(0, 0, w, h, (dim << 24) | 0x14162A, (dim << 24) | 0x05060A);
 
         int big = Math.max(w, h);
         if (GuiSettings.FOG.on()) {

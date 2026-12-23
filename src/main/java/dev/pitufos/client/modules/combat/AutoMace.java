@@ -2,6 +2,7 @@ package dev.pitufos.client.modules.combat;
 
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
+import dev.pitufos.client.modules.misc.AntiBot;
 import dev.pitufos.client.setting.*;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -27,7 +28,7 @@ public class AutoMace extends Module {
     private int landedTicks;
 
     public AutoMace() {
-        super("AutoMace", "Pulls up a mace from your hotbar when falling next to a player.", Category.COMBAT, "Mace");
+        super("AutoMace", "Pulls up a mace from your hotbar when falling next to a player.", Category.COMBAT, "Weapons");
         backDelay.visibleWhen(switchBack::on);
     }
 
@@ -70,7 +71,7 @@ public class AutoMace extends Module {
             if (ignoreCreative.on() && other.isCreative()) continue;
             if (ignoreTeam.on() && self.isAlliedTo(other)) continue;
             if (onlyBelow.on() && other.getY() >= self.getY()) continue;
-            if (self.distanceToSqr(other) <= r2) return true;
+            if (self.distanceToSqr(other) <= r2 && !AntiBot.isBot(other)) return true;
         }
         return false;
     }

@@ -13,13 +13,13 @@ PASSO 1 - Escolha a categoria
 -----------------------------
 As categorias ficam em module/Category.java:
 
-    COMBAT, MOVEMENT, PLAYER, VISUAL, DRDONUT
+    COMBAT, MOVEMENT, MISC, VISUAL, DRDONUT
 
 Cada categoria tem uma pasta em modules/:
 
     modules/combat/      -> COMBAT
     modules/movement/    -> MOVEMENT
-    modules/player/      -> PLAYER
+    modules/misc/        -> MISC
     modules/visual/      -> VISUAL
     modules/DrDonut/     -> DRDONUT
 

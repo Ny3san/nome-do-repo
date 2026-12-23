@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /** Shared helpers for the ESP style modules. */
@@ -15,12 +16,15 @@ public final class EspDraw {
         return cam.position();
     }
 
-    /** Point slightly in front of the camera, used as the origin of tracers. */
+    /** This frame's view bobbing, captured by GameRendererMixin. */
+    public static final Matrix4f BOB = new Matrix4f();
+
+    /** World point that lands on the crosshair, used as the origin of tracers. */
     public static Vec3 tracerOrigin() {
         Camera cam = Minecraft.getInstance().gameRenderer.mainCamera();
-        Vector3f fwd = new Vector3f(0, 0, -1).rotate(cam.rotation());
-        Vec3 p = cam.position();
-        return new Vec3(p.x + fwd.x * 0.6, p.y + fwd.y * 0.6, p.z + fwd.z * 0.6);
+        // undo the bobbing the projection will apply, so walking and jumping do not move the start point
+        Vector3f p = BOB.invert(new Matrix4f()).transformPosition(new Vector3f(0, 0, -0.6f)).rotate(cam.rotation());
+        return cam.position().add(p.x, p.y, p.z);
     }
 
     /**

@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.pitufos.client.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["CameraMixin", "MouseHandlerMixin", "ContainerScreenAccessor"],
+  "client": ["CameraMixin", "MouseHandlerMixin", "ContainerScreenAccessor", "RenderPipelinesAccessor", "GameRendererMixin", "EntityRendererMixin", "LevelExtractorMixin"],
   "injectors": { "defaultRequire": 1 }
 }

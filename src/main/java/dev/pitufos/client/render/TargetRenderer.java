@@ -24,13 +24,13 @@ public final class TargetRenderer {
     /** Palette entry flags. */
     public static final int ENABLED = 1, DYE_OUTLINE = 2, DYE_FILL = 4, DYE_TRACER = 8;
     private static final int MAX_TYPES = 16;
-    private static final double CULL_MARGIN = 3;
+    private static final double CULL_MARGIN = 12;
 
     private static final ByteBuffer paletteBuf = ByteBuffer.allocateDirect(MAX_TYPES * 16).order(ByteOrder.nativeOrder());
     private static final ByteBuffer paramBuf = ByteBuffer.allocateDirect(24 * 8).order(ByteOrder.nativeOrder());
 
-    /** Output buffers rotate so a frame's queued draw is never overwritten by the next frame's build. */
-    private static final ByteBuffer[] lineRing = new ByteBuffer[3], quadRing = new ByteBuffer[3];
+    /** One slot per ESP submission (ItemESP uses two) so queued geometry survives until draw. */
+    private static final ByteBuffer[] lineRing = new ByteBuffer[8], quadRing = new ByteBuffer[8];
     private static int ring;
 
     private static ByteBuffer ensure(ByteBuffer[] r, int i, int bytes) {
@@ -44,7 +44,7 @@ public final class TargetRenderer {
     // WORLD layer: the output rings are rebuilt on demand, so a release just frees them.
     static {
         Layers.onRelease(Layers.Layer.WORLD, () -> {
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < lineRing.length; i++) {
                 if (lineRing[i] != null) MemoryUtil.memFree(lineRing[i]);
                 if (quadRing[i] != null) MemoryUtil.memFree(quadRing[i]);
                 lineRing[i] = quadRing[i] = null;
@@ -76,7 +76,7 @@ public final class TargetRenderer {
         p.putDouble(120, (s.outline ? 1 : 0) | (s.fill ? 2 : 0) | (s.tracer ? 4 : 0) | (s.beam ? 8 : 0));
 
         int n = set.size();
-        int i = ring = (ring + 1) % 3;
+        int i = ring = (ring + 1) % lineRing.length;
         ByteBuffer lines = ensure(lineRing, i, n * 14 * 44);
         ByteBuffer quads = ensure(quadRing, i, n * 6 * 52);
         long r = Native.buildTargets(MemoryUtil.memAddress(set.buffer()), n, MemoryUtil.memAddress(paletteBuf),

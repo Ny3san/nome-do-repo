@@ -10,13 +10,15 @@ Cada módulo fica exatamente na pasta que corresponde à categoria exibida no GU
 |---|---|---|
 | Combat | `modules/combat` | Combate automático, armas, escudos e totens |
 | Movement | `modules/movement` | Voo, velocidade, passo e movimentação |
-| Player | `modules/player` | Ações do jogador, inventário e interação |
+| Misc | `modules/misc` | Utilitários, inventário, interação e filtros compartilhados como AntiBot |
 | Visual | `modules/visual` | ESP, iluminação, câmera e efeitos visuais |
 | DrDonut | `modules/DrDonut` | Ferramentas específicas do DrDonut e localização |
 
 O nome do pacote deve ser `dev.pitufos.client.modules.<pasta>`. Um módulo Visual deve usar `Category.VISUAL`, por exemplo `PlayerESP` em `modules/visual`.
 
 ## Registro obrigatório
+
+O AntiBot fica em Misc → Filters. Todo módulo que avalia outros jogadores deve ignorar quem retornar `true` em `AntiBot.isBot(player)` antes de marcar, contar, alertar ou selecionar alvos. A regra vale para PlayerESP, ChunkFinder e AutoMace. Com o filtro ligado, nomes inválidos e perfis ausentes do TAB ficam de fora. Desligado, o filtro deixa passar todos os jogadores. Teste os dois estados ao adicionar um módulo.
 
 Todo módulo precisa ser importado e instanciado uma vez no construtor de `module/ModuleManager.java`. A ordem do registro define a ordem em algumas telas. Não registre uma classe duplicada nem deixe uma classe em uma pasta diferente da categoria.
 
