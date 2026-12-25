@@ -74,11 +74,14 @@ public final class CombatGameTest implements FabricClientGameTest {
             run(only, "KbDisplacement", this::kbDisplacement);
             run(only, "AutoCobweb", this::autoCobweb);
             run(only, "InstaCart", this::instaCart);
+            run(only, "XbowCart", this::xbowCart);
             run(only, "PearlAir", this::pearlAir);
             run(only, "SafeAnchor", this::safeAnchor);
             run(only, "DTap", this::dTap);
             run(only, "LungeSwap", this::lungeSwap);
             run(only, "PearlGrappling", this::pearlGrappling);
+            run(only, "PearlCatch", this::pearlCatch);
+            run(only, "QuickThrow", this::quickThrow);
             run(only, "Triggerbot", this::triggerbot);
             run(only, "SilentAura", this::silentAura);
             run(only, "HitSelect", this::hitSelect);
@@ -365,6 +368,44 @@ public final class CombatGameTest implements FabricClientGameTest {
         expect(exploded > 0, "InstaCart " + terrain + ": no cart exploded");
     }
 
+    private ItemStack loadedCrossbow() {
+        ItemStack bow = new ItemStack(Items.CROSSBOW);
+        bow.set(net.minecraft.core.component.DataComponents.CHARGED_PROJECTILES,
+            net.minecraft.world.item.component.ChargedProjectiles.ofNonEmpty(List.of(new ItemStack(Items.ARROW))));
+        return bow;
+    }
+
+    private void xbowCart() {
+        for (String run : new String[] {"flat, far", "flat, near", "beside a wall", "from above", "from below", "walking opponent", "no flint and steel"}) {
+            reset(START, 0, 0);
+            boolean above = run.equals("from above"), below = run.equals("from below"), lighter = !run.startsWith("no ");
+            if (above) server.runCommand("fill -2 -60 -2 2 -59 0 stone");
+            if (below) server.runCommand("fill -4 -60 3 4 -60 9 stone");
+            if (run.equals("beside a wall")) server.runCommand("fill 1 -60 1 1 -58 8 stone");
+            give(0, Items.DIAMOND_SWORD);
+            give(1, loadedCrossbow());
+            give(2, Items.RAIL);
+            give(3, Items.TNT_MINECART);
+            if (lighter) give(4, Items.FLINT_AND_STEEL);
+            opponentAt(0.5, FLOOR + (below ? 1 : 0), run.equals("flat, near") ? 3 : 4.5);
+            if (above) teleport(START.add(0, 2, 0), 0, 0);
+            if (run.startsWith("walking")) {
+                opponentAt(-1, FLOOR, 4.5);
+                server.runOnServer(s -> opponent.walk = new Vec3(0.2, 0, 0));
+                context.waitTicks(4);
+            }
+            aim(shown());
+            context.waitTicks(2);
+            bind("XbowCart");
+            context.waitTicks(15);
+            boolean blast = hits().stream().anyMatch(h -> h.source().contains("explosion"));
+            boolean kept = server.computeOnServer(s -> me(s).getInventory().getItem(3).is(Items.TNT_MINECART));
+            result("XbowCart, " + run + ": opponent hit by explosion " + blast + " " + hits() + ", cart kept " + kept + ", slot " + slot());
+            expect(blast == lighter && kept != lighter, "XbowCart, " + run + ": explosion " + blast + ", cart kept " + kept);
+            expect(slot() == 0, "XbowCart: slot not restored");
+        }
+    }
+
     private void dTap() {
         reset(START, 0, 90);
         give(0, Items.NETHERITE_SPEAR);
@@ -463,6 +504,68 @@ public final class CombatGameTest implements FabricClientGameTest {
             expect(slot() == 0, "PearlGrappling: slot not restored");
         }
     }
+
+    private void throwables() {
+        give(0, Items.DIAMOND_SWORD);
+        give(1, new ItemStack(Items.ENDER_PEARL, 16));
+        give(2, new ItemStack(Items.WIND_CHARGE, 16));
+        give(3, Items.SPLASH_POTION);
+    }
+
+    private void pearlCatch() {
+        int caught = 0, thrown = 0;
+        for (int[] way : new int[][] {{90, 0, 0}, {90, 0, 0}, {90, 150, 0}, {90, 150, 0}, {90, 0, 1}, {70, 0, 0}, {60, 100, 0}, {60, 0, 1}, {45, 0, 0}, {45, 100, 0}}) { // angle, delay, walks
+            reset(START, 0, 20);
+            throwables();
+            set("PearlCatch", "Angle", way[0]);
+            set("PearlCatch", "Wind Charge Delay", way[1]);
+            if (way[2] == 1) context.getInput().holdKey(o -> o.keyUp);
+            context.waitTicks(5);
+            bind("PearlCatch");
+            double top = 0;
+            int at = 0;
+            for (int i = 1; i <= 40; i++) {
+                context.waitTick();
+                double height = client(mc -> mc.player.getY()) - FLOOR;
+                if (height > top + 3) at = i;
+                top = Math.max(top, height);
+            }
+            context.getInput().releaseKey(o -> o.keyUp);
+            thrown++;
+            if (top > 5) caught++;
+            result("PearlCatch, angle " + way[0] + ", delay " + way[1] + ", walking " + way[2] + ": " + String.format(Locale.ROOT, "%.1f", top) + " blocks up after " + at + " ticks, slot " + slot());
+            expect(slot() == 0, "PearlCatch: slot not restored");
+        }
+        expect(caught == thrown, "PearlCatch: caught " + caught + " of " + thrown);
+
+        reset(START, 0, 0);
+        throwables();
+        server.runCommand("fill -3 -55 -3 3 -55 3 stone");
+        context.waitTicks(5);
+        bind("PearlCatch");
+        context.waitTicks(10);
+        expect(count(1) == 16 && count(2) == 16, "PearlCatch: threw under a ceiling");
+    }
+
+    private void quickThrow() {
+        for (boolean on : new boolean[] {true, false}) {
+            reset(START, 0, 0);
+            throwables();
+            client(mc -> { module("QuickThrow").setEnabled(on); return null; });
+            for (String key : new String[] {"Pearl Key", "Wind Charge Key", "Potion Key"}) {
+                client(mc -> {
+                    ((dev.pitufos.client.setting.KeybindSetting) module("QuickThrow").settings.stream().filter(s -> s.name.equals(key)).findFirst().orElseThrow()).action.run();
+                    return null;
+                });
+                context.waitTicks(5);
+                expect(slot() == 0, "QuickThrow: slot not restored after " + key);
+            }
+            result("QuickThrow, on " + on + ": left " + count(1) + ", " + count(2) + ", " + count(3));
+            expect(count(1) == (on ? 15 : 16) && count(2) == (on ? 15 : 16) && count(3) == (on ? 0 : 1), "QuickThrow, on " + on);
+        }
+    }
+
+    private int count(int slot) { return server.computeOnServer(s -> me(s).getInventory().getItem(slot).getCount()); }
 
     /** Many throws at a player who was launched and flies around above, some of them while running. The same throws every time. */
     private void pearlAir() {

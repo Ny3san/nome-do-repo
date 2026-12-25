@@ -163,6 +163,9 @@ final class CombatRules {
         return new Vec3(Math.clamp(at.x, box.minX, box.maxX), Math.clamp(at.y, box.minY, box.maxY), Math.clamp(at.z, box.minZ, box.maxZ));
     }
 
+    /** What the server adds to a throw: the player's last move, without the vertical part on the ground. */
+    static Vec3 carried(LocalPlayer p) { return p.position().subtract(p.xo, p.onGround() ? p.getY() : p.yo, p.zo); }
+
     static int enchantment(ItemStack stack, ResourceKey<Enchantment> key) {
         for (var entry : stack.getEnchantments().entrySet()) if (entry.getKey().is(key)) return entry.getIntValue();
         return 0;

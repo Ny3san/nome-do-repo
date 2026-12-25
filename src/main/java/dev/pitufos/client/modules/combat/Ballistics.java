@@ -75,6 +75,22 @@ public final class Ballistics {
         return null;
     }
 
+    static List<Vec3> pearlPath(Vec3 from, Vec3 look, Vec3 carried, BiFunction<Vec3, Vec3, Vec3> clip) {
+        return path(from, look.scale(PEARL_SPEED).add(carried), PEARL_GRAVITY, DRAG, false, MAX_TICKS, clip);
+    }
+
+    /**
+     * Direction to throw a wind charge so it meets a pearl that already flew {@code flown} ticks of {@code pearl}; null
+     * when the pearl lands first. The charge is as fast as a new pearl and never slows down.
+     */
+    static Vec3 chargeAim(List<Vec3> pearl, int flown, Vec3 from, Vec3 carried) {
+        for (int tick = 1; flown + tick < pearl.size() - 1; tick++) {
+            Vec3 needed = pearl.get(flown + tick).subtract(from).scale(1.0 / tick).subtract(carried);
+            if (needed.length() <= PEARL_SPEED) return needed.normalize();
+        }
+        return null;
+    }
+
     /** Ticks until a pearl thrown along {@code look} touches {@code target}, or -1 when it hits a block first or misses. */
     static int pearlHit(Vec3 from, Vec3 look, Vec3 carried, IntFunction<AABB> target, BiPredicate<Vec3, Vec3> blocked) {
         Vec3 velocity = look.scale(PEARL_SPEED).add(carried);

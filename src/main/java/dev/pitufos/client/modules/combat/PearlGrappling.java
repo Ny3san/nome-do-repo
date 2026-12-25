@@ -74,8 +74,7 @@ public final class PearlGrappling extends Combo {
 
     /** Direction whose pearl meets the target after it moved along {@code way}; null when it is out of range or a block is in between. */
     private Vec3 aim(LocalPlayer p, IntFunction<Vec3> way, int late) {
-        Vec3 from = p.getEyePosition().subtract(0, 0.1, 0), moved = p.position().subtract(p.xo, p.yo, p.zo);
-        Vec3 carried = p.onGround() ? moved.multiply(1, 0, 1) : moved, center = target.getBoundingBox().getCenter();
+        Vec3 from = p.getEyePosition().subtract(0, 0.1, 0), carried = CombatRules.carried(p), center = target.getBoundingBox().getCenter();
         Vec3 best = null;
         int most = 0;
         for (double up : BODY) {

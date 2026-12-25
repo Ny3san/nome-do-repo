@@ -59,9 +59,12 @@ Every category is split into sections; in Combat each one is a game mode. Crysta
 | Module | Mode | Start | What it does | Limits |
 | --- | --- | --- | --- | --- |
 | Insta Cart | Cart | shot with a Flame bow | rail, then TNT minecart in front of the arrow | needs a short draw: a full draw leaves your reach before the cart exists. `Turn Shot` turns the shot to a spot in reach when you aim at a player above or below; three blocks above the floor, none is |
+| Xbow Cart | Cart | bind | rail, fire and TNT minecart next to the player closest to your crosshair, then the shot, one per tick | needs a loaded crossbow, flint and steel and floor for cart and fire in reach; the blast also hurts you |
 | DTap | Spear x Mace | your charged spear hits while you fall | one mace hit | needs more than 1.5 blocks of fall |
 | Lunge Swap | Spear x Mace | bind | swaps to a Lunge spear and jabs at once, or once charged; press again to chain lunges | Minecraft allows no jab before the attack is charged, about 0.3 s after the last one; the server decides the distance (Lunge level); no lunge in water, riding, gliding or hungry |
 | Pearl Grappling | Spear x Mace | bind | throws a pearl at the player closest to your crosshair within `FOV`, optional mace hit | you arrive beside the player; it can miss a player who was launched or changed direction less than 0.35 s ago |
+| Pearl Catch | Spear x Mace | bind | throws a pearl up and a wind charge into it: you arrive 10 blocks up or higher, `Wind Charge Delay` adds height and `Angle` distance | needs open sky; Minecraft's random spread can make the charge miss |
+| Quick Throw | Spear x Mace | one key per item | throws a pearl, wind charge or splash potion where you look and goes back to your slot | |
 | Auto Cobweb | UHC | bind | one try to put a cobweb at the feet of the player you look at, or up to 1 block below | says so when no spot is reachable |
 | Jump Reset | Sword | a hit knocks you back | jumps in the same tick; Training only measures your timing | helps while you run at the attacker, not while standing |
 | Kb Displacement | Sword | charged sprint hit | sends the sprint knockback to one side, or towards you at 180° | your hit lands one tick later; above 60° you step that way for that tick |

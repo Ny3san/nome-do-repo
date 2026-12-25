@@ -132,7 +132,7 @@ public final class InstaCart extends Combo {
         else end("cart placed");
     }
 
-    private static boolean fits(LocalPlayer p, BlockPos pos) {
+    static boolean fits(LocalPlayer p, BlockPos pos) {
         if (Vec3.atBottomCenterOf(pos).distanceTo(p.getEyePosition()) > p.blockInteractionRange()) return false;
         BlockState state = mc.level.getBlockState(pos);
         if (state.is(BlockTags.RAILS)) return CombatRules.clearPoint(p, pos, 0.49, hit -> hit.getBlockPos().equals(pos)) != null;
@@ -141,7 +141,7 @@ public final class InstaCart extends Combo {
             && CombatRules.clearPoint(p, pos, 0.51, hit -> pos.equals(CombatRules.spot(p, rail, hit))) != null;
     }
 
-    private static int findRail(LocalPlayer p) {
+    static int findRail(LocalPlayer p) {
         Inventory items = p.getInventory();
         for (int i = 0; i < 9; i++) if (items.getItem(i).is(ItemTags.RAILS)) return i;
         return AnchorMacro.NO_SLOT;
