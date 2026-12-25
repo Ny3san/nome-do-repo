@@ -198,7 +198,7 @@ public final class ModuleManager {
                 if (k.owner == null) throw e;
                 crashed(k.owner, e);
             }
-            if (toggles && was != k.owner.isEnabled()) ConfigManager.save();
+            if (toggles && was != k.owner.isEnabled()) ConfigManager.saveSoon();
         }
         for (Module m : modules) if (runs(m)) {
             try {

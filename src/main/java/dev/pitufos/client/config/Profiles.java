@@ -39,10 +39,10 @@ public final class Profiles {
     private static Connection joined;
     private static String address = "";
 
-    private static Path file(String name) { return JsonFiles.DIR.resolve("profiles").resolve(name + ".json"); }
+    private static Path file(String name) { return JsonFiles.dir().resolve("profiles").resolve(name + ".json"); }
     /** The live settings while another profile than Default is active: its own file changes only when it is saved. */
-    private static Path live() { return JsonFiles.DIR.resolve("live.json"); }
-    private static Path index() { return JsonFiles.DIR.resolve("profiles.json"); }
+    private static Path live() { return JsonFiles.dir().resolve("live.json"); }
+    private static Path index() { return JsonFiles.dir().resolve("profiles.json"); }
 
     public static String active() { return active; }
     public static Collection<String> names() { return ALL.keySet(); }

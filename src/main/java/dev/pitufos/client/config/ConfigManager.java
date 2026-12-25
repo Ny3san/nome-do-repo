@@ -22,8 +22,19 @@ public final class ConfigManager {
         return root;
     }
 
+    /** Ticks until a save asked for by {@link #saveSoon}; 0 = none. */
+    private static int saveIn;
+
     /** Keeps the live settings, see {@link Profiles#write}. */
-    public static boolean save() { return Profiles.write(live()); }
+    public static boolean save() {
+        saveIn = 0;
+        return Profiles.write(live());
+    }
+
+    /** Saves two seconds later: a key pressed in a fight must not wait for the disk. */
+    public static void saveSoon() { if (saveIn == 0) saveIn = 40; }
+
+    public static void tick() { if (saveIn > 0 && --saveIn == 0) save(); }
 
     /** Makes a profile live. Whatever it does not mention, or holds broken, goes back to its default. */
     static void apply(JsonObject root) {

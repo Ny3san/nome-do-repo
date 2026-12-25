@@ -64,6 +64,7 @@ public class PitufosClient implements ClientModInitializer {
             Layers.tick(client.level);
             Profiles.tick(client);
             modules.tick();
+            ConfigManager.tick();
         });
 
         LevelRenderEvents.COLLECT_SUBMITS.register(modules::render3d);

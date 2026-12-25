@@ -4,6 +4,10 @@ import dev.pitufos.client.text.Censor;
 import dev.pitufos.client.gui.MenuCheck;
 import dev.pitufos.client.modules.combat.CombatCheck;
 import dev.pitufos.client.modules.movement.SprintCheck;
+import com.google.gson.JsonObject;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -12,7 +16,7 @@ import net.minecraft.network.chat.Component;
 
 /** Lightweight regression checks run by {@code gradlew check}. */
 public final class SelfCheck {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         coords("Base at -123, 64, 200!", "-123 64 200");
         coords("x: -123, y: 64, z: 200", "-123 64 200");
         coords("[123, 64, -200]", "123 64 -200");
@@ -64,10 +68,32 @@ public final class SelfCheck {
         Friends.remove("alex");
         equal(null, Friends.find("Alex"));
         Friends.remove("OldFormat");
+        files();
         SprintCheck.run();
         CombatCheck.run();
         MenuCheck.run();
         System.out.println("Self-check passed.");
+    }
+
+    /** A broken file is set aside; one the disk refuses to read (a folder here) is neither moved nor overwritten. */
+    private static void files() throws IOException {
+        Path dir = Files.createTempDirectory("pitufos-check"), broken = dir.resolve("broken.json"), locked = dir.resolve("locked.json");
+        JsonObject json = new JsonObject();
+        json.addProperty("a", 1);
+        Files.writeString(broken, "{ not json");
+        equal(null, JsonFiles.read(broken));
+        equal(true, Files.exists(dir.resolve("broken.json.corrupt")) && !Files.exists(broken));
+        equal(true, JsonFiles.write(broken, json));
+        equal(json, JsonFiles.read(broken));
+        Files.createDirectory(locked);
+        equal(null, JsonFiles.read(locked));
+        equal(false, JsonFiles.write(locked, json));
+        equal(true, Files.isDirectory(locked));
+        Files.delete(locked);
+        equal(null, JsonFiles.read(locked));
+        equal(true, JsonFiles.write(locked, json));
+        for (String name : new String[] {"broken.json", "broken.json.corrupt", "locked.json"}) Files.delete(dir.resolve(name));
+        Files.delete(dir);
     }
 
     private static void coords(String text, String expected) {
