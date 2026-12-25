@@ -19,6 +19,7 @@ public final class Triggerbot extends AutoHit {
     public Triggerbot() {
         super("Triggerbot", "Hits the player under your crosshair at once.");
         addHitRules();
+        addBindMode();
     }
 
     @Override

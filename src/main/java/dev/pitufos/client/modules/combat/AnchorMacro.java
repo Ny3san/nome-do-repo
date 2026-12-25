@@ -60,6 +60,8 @@ public final class AnchorMacro extends Module {
     private final RangeSetting switchBackDelay = add(delay("Switch Back Delay", "Wait before returning to the anchor slot."));
     private final BoolSetting protectLoot = add(new BoolSetting("Protect Loot", true)
         .desc("Does not detonate near dropped armor, swords or totems."));
+    private final BoolSetting perfectTiming = add(new BoolSetting("Perfect Timing", false)
+        .desc("Detonates when players near the anchor can take damage again."));
     private final BoolSetting antiSuicide = add(new BoolSetting("Anti Suicide", true)
         .desc("Does not detonate an anchor that would kill you, unless a totem is in your offhand."));
     private final BoolSetting pauseOnKill = add(new BoolSetting("Pause On Kill", false)
@@ -165,6 +167,7 @@ public final class AnchorMacro extends Module {
                 mc.player.sendOverlayMessage(Component.literal("Anti Suicide: this anchor would kill you"));
                 return;
             }
+            if (perfectTiming.on() && AutoHitCrystal.playerNear(Vec3.atCenterOf(pos), other -> !CombatRules.vulnerable(p, other))) return;
             // Vanilla does not detonate while the other hand could still charge the anchor.
             if (slot == NO_SLOT || p.getOffhandItem().is(Items.GLOWSTONE) || !ready(p, slot, explodeDelay)) return;
             CombatRules.use(p, hit);

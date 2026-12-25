@@ -17,9 +17,10 @@ final class SlotSwap {
     boolean pending() { return before != -1; }
 
     /** The player left the slot this swap selected. */
-    boolean stolen(LocalPlayer p) { return pending() && p.getInventory().getSelectedSlot() != used; }
+    boolean stolen(LocalPlayer p) { return pending() && !OverTotem.refilling() && p.getInventory().getSelectedSlot() != used; }
 
     void back(LocalPlayer p) {
+        if (OverTotem.refilling()) return; // the totem borrows the slot: the next tick goes back
         if (pending() && !stolen(p)) p.getInventory().setSelectedSlot(before);
         forget();
     }

@@ -3,6 +3,7 @@ package dev.pitufos.client.modules.visual;
 import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
+import dev.pitufos.client.setting.BoolSetting;
 import dev.pitufos.client.setting.NumberSetting;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.KeyMapping;
@@ -14,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 public final class Freecam extends Module {
     private final NumberSetting speed = add(new NumberSetting("Speed", 1, 0.1, 5, 0.1).suffix("x"));
     private final NumberSetting boost = add(new NumberSetting("Sprint boost", 3, 1, 10, 0.5).suffix("x"));
+    private final BoolSetting stopOnHit = add(new BoolSetting("Stop When Hit", true).desc("Returns to your body as soon as you take damage."));
     private static Freecam active;
     private LocalPlayer owner;
     private ClientInput original;
@@ -21,9 +23,11 @@ public final class Freecam extends Module {
     private KeyboardInput controls;
     private Vec3 previous, position;
     private float yaw, pitch;
+    private int lastHurt;
 
     public Freecam() {
         super("Freecam", "Move the camera freely. Jump to rise, sneak to descend, sprint to boost.", Category.VISUAL, "World");
+        addBindMode();
         Layers.onRelease(Layers.Layer.WORLD, () -> setEnabled(false));
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             if (active() != this || client.gui.screen() != null) return;
@@ -48,6 +52,7 @@ public final class Freecam extends Module {
             return;
         }
         owner = mc.player;
+        lastHurt = owner.hurtTime;
         original = owner.input;
         owner.input = idle;
         controls = new KeyboardInput(mc.options);
@@ -66,6 +71,12 @@ public final class Freecam extends Module {
 
     @Override public void onTick() {
         if (active() != this || !owner.isAlive() || owner.input != idle || mc.getCameraEntity() != owner) {
+            setEnabled(false);
+            return;
+        }
+        boolean hit = owner.hurtTime > lastHurt; // it only counts down between two hits
+        lastHurt = owner.hurtTime;
+        if (hit && stopOnHit.on()) {
             setEnabled(false);
             return;
         }

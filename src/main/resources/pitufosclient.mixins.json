@@ -2,7 +2,7 @@
   "required": true,
   "package": "dev.pitufos.client.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["CameraMixin", "MouseHandlerMixin", "KeyboardHandlerMixin", "ContainerScreenAccessor", "RenderPipelinesAccessor", "GameRendererMixin", "EntityRendererMixin", "LevelExtractorMixin", "LevelChunkMixin",
+  "client": ["CameraMixin", "MouseHandlerMixin", "KeyboardHandlerMixin", "GameModeAccessor", "ContainerScreenAccessor", "RenderPipelinesAccessor", "GameRendererMixin", "EntityRendererMixin", "LevelExtractorMixin", "LevelChunkMixin",
     "ScreenEffectRendererMixin", "ParticleEngineMixin", "ScreenMixin", "WeatherEffectRendererMixin", "ClientLevelMixin",
     "LevelLoadingScreenMixin", "HudMixin", "MultiPlayerGameModeMixin",
     "MinecraftMixin", "LocalPlayerMixin", "PlayerMixin", "KeyboardInputMixin", "MinecraftAccessor",

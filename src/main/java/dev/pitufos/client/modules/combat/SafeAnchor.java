@@ -38,7 +38,7 @@ import net.minecraft.world.phys.Vec3;
  * {@code ModuleManager}.
  */
 public final class SafeAnchor extends Module {
-    private static final String HOLD = "Hold", TOGGLE = "Toggle", LEGIT = "Legit", BLATANT = "Blatant";
+    private static final String LEGIT = "Legit", BLATANT = "Blatant";
     private static final String AFTER_CHARGE = "After Charge", NONE = "None", SILENT = "Silent", GLOWSTONE = "Glowstone";
     /** Farthest anchor whose near side is still in reach. */
     private static final int SCAN = 6;
@@ -52,8 +52,8 @@ public final class SafeAnchor extends Module {
     /** Block action that placed the last cover, and the last one the server answered. */
     private static int placeSequence, answeredSequence;
 
-    private final ModeSetting bindMode = add(new ModeSetting("Bind Mode", TOGGLE, HOLD, TOGGLE)
-        .desc("Hold: on while the bind is held. Toggle: the bind switches the module on and off."));
+    { addBindMode(); }
+
     private final ModeSetting mode = add(new ModeSetting("Mode", BLATANT, LEGIT, BLATANT)
         .desc("Legit covers the anchor you place or charge. Blatant covers nearby anchors itself."));
     private final BoolSetting onlyOnGround = add(new BoolSetting("Only On Ground", true)
@@ -89,7 +89,7 @@ public final class SafeAnchor extends Module {
     /** The anchor you placed or charged last, for Legit. */
     private BlockPos used;
     private BlockPos target;
-    private boolean clicked, held;
+    private boolean clicked;
     private int tickCounter, readyAt;
 
     public SafeAnchor() {
@@ -155,19 +155,9 @@ public final class SafeAnchor extends Module {
     public static void blocksAcknowledged(int sequence) { answeredSequence = sequence; }
 
     @Override
-    public void onKeybind() {
-        if (bindMode.is(TOGGLE)) {
-            toggle();
-            return;
-        }
-        setEnabled(true);
-        held = true;
-    }
-
-    @Override
     public void onDisable() {
         finishClick(mc.player);
-        covering = held = false;
+        covering = false;
         target = null;
         forgetCovers();
     }
@@ -183,10 +173,6 @@ public final class SafeAnchor extends Module {
         covering = false;
         LocalPlayer p = mc.player;
         finishClick(p);
-        if (held && !bindDown()) {
-            setEnabled(false);
-            return;
-        }
         // Anchors do not explode in the Nether; the attribute behind that is not sent to clients.
         if (!AnchorMacro.canAct(p) || mc.level.dimension() == Level.NETHER) return;
         if (unconfirmed()) return;
@@ -237,9 +223,9 @@ public final class SafeAnchor extends Module {
     /** The slot and the rotation go back one tick after the click, once its movement packet is out. */
     private void finishClick(LocalPlayer p) {
         if (!clicked) return;
-        clicked = false;
         Rotations.clear();
         if (p != null) hotbar.back(p); else hotbar.forget();
+        clicked = hotbar.pending(); // the totem had the slot: once more in the next tick
     }
 
     // ---- Choice of anchor and cover ----

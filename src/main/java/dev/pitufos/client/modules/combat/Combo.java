@@ -40,8 +40,8 @@ abstract class Combo extends Module {
         add(swapBackDelay);
     }
 
-    /** Some sequence is running; the other combat modules wait for it. */
-    static boolean busy() { return running != null; }
+    /** Some sequence is running, or a totem moves to the offhand; the other combat modules wait for it. */
+    static boolean busy() { return running != null || OverTotem.refilling(); }
 
     /** Every tick while nothing runs, or once per press of the bind: {@link #begin} when it is time. */
     abstract void watch(LocalPlayer p);
@@ -110,7 +110,7 @@ abstract class Combo extends Module {
             else if (swap.stolen(p)) end("another slot was picked");
             else if (ticksLeft-- <= 0) end("timed out");
             else step(p);
-        } else if (running == null && ready(p) && (keyed ? actAt >= 0 && tick >= actAt : !swap.pending())) {
+        } else if (!busy() && ready(p) && (keyed ? actAt >= 0 && tick >= actAt : !swap.pending())) {
             // A new press goes first; the slot to go back to stays the same.
             actAt = backAt = -1;
             if (swap.stolen(p)) swap.forget();

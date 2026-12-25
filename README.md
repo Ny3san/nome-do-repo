@@ -73,6 +73,13 @@ Every category is split into sections; in Combat each one is a game mode. Crysta
 | Hit Swap | Spear x Mace | your click on a player | hits with an axe on a shield, a Density mace in a fall, else a Breach mace | the server decides the damage of a swapped hit |
 | Crystal Aura | Crystal | an enemy in `Target Range` | places and breaks the crystal that hurts them most within `Max Self Damage` | places no obsidian; crystals only where you could also hit them (3 blocks) |
 
+**Bind Mode** in Safe Anchor, Crystal Aura, Triggerbot, Silent Aura and Freecam chooses between switching the module with its key and running it only while you hold the key.
+
+- **Over Totem → Hotbar Refill** (off) moves a totem from the hotbar to the offhand whenever the offhand is empty. It costs your attack charge, as the F key does.
+- **Anti Suicide** in Crystal Aura, Anchor Macro and Auto Hit Crystal (on) skips an explosion that would kill you. In the last two, a totem in your offhand counts as safe.
+- **Wait For Crits** in Triggerbot and Silent Aura lets go of W for a tick in the air, because Minecraft gives no crit to a sprinting player.
+- Auto Mace, DTap, Lunge Swap and Pearl Grappling use the mace with the most Density. With an axe in the hotbar they break a raised shield first and smash in the next tick; a very fast fall may leave no time for both.
+
 Times are in milliseconds. The game acts once per tick (50 ms), so they round up to the next 50. Safe Anchor ignores anchors a layer or more above your feet.
 
 ## Quality-of-life modules
@@ -85,7 +92,10 @@ Times are in milliseconds. The game acts once per tick (50 ms), so they round up
 | Module List | Visual / Screen | Your active modules in a corner of the screen, with their mode. |
 | Command Macro | Misc | Up to five keys, each sending its own command (`/home`) or chat message once per press. |
 | Item Highlight | Visual | Marks items below 15% durability in the hotbar and in every slot. |
-| Trajectories | Visual | Path and landing spot of the arrow, trident, pearl, potion or wind charge in your hand. No water drag, and only the middle arrow of Multishot. |
+| Trajectories | Visual | Path and landing spot of the arrow, trident, pearl, potion or wind charge in your hand, and of pearls already in the air (**Pearls In Flight**). No water drag, and only the middle arrow of Multishot. |
+| Player ESP | Visual / ESP | **Totem Pops**: the `-2` behind a name means two totems lost since that player last died. Counts only while the module is on. |
+| Storage ESP | Visual / ESP | **Machines** (off) also marks furnaces, dispensers, droppers, crafters and brewing stands. |
+| Freecam | Visual / World | **Stop When Hit** (on) returns to your body on any damage, also from hunger or poison. |
 | Durability Numbers | Visual | `Durability: 1234 / 1561 (79%)` in tooltips. |
 | No Blindness / No Nausea | Visual | Removes the screen effects. The potion effect itself stays. |
 
@@ -130,7 +140,8 @@ Everything is in `.minecraft/config/pitufosclient/`:
 | `live.json` | What is in use now, while a profile other than `Default` is active |
 | `profiles/<name>.json` | One file per profile. Copy it to share it; files dropped in here show up in the list. |
 
-A file that cannot be read is renamed to `.corrupt` and the defaults are used. The old `config/pitufosclient.json` is imported into
+A broken file is renamed to `.corrupt` and the defaults are used. A file the disk refuses to open, for example because a backup tool holds it, stays as it is and is not saved over.
+A module that has an error is switched off with a message, and the game goes on. The old `config/pitufosclient.json` is imported into
 `Default` on the first start and left where it is.
 
 ## Manual test checklist

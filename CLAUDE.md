@@ -12,8 +12,10 @@ World geometry goes through `LevelRenderEvents.COLLECT_SUBMITS` + `submitCustomG
 - `config/Profiles` owns the files in `config/pitufosclient/` (index, one file per profile); `command/PitufosCommands` has `/profile`. Commands, files and user-facing rules are in `README.md`.
 - `./gradlew check` runs `SelfCheck` (Streamer Mode patterns, profile matching, combat math); `cargo test` in `native/` checks the geometry.
 - `./gradlew runClientGameTest` plays the combat techniques in a real game against a second server player (`src/gametest`, own world in `build/run`, about 4 minutes). `PITUFOS_ONLY=AutoCobweb,DTap` limits it to some scenarios.
+- `DRAY_DIR="<folder with drayic-bots-*.jar and map/Dray Map>" ./gradlew runClientGameTest` plays drills of the Drayic practice map instead (`DrayicGameTest`), each with the module off and on; the map counts the points.
 - Two menus, same modules and input: `gui/ClickGuiScreen` (classic) and its subclass `gui/PitufosV2Screen` (flower), chosen by `GuiSettings.V2`; open them with `ClickGuiScreen.open()`. Both draw through `gui/MenuBatch`, one element per frame: use `UiAtlas`/`MenuBatch.clip`, and call `MenuBatch.flush` before drawing anything else (items, skins, vanilla text).
 - The `group` of a module is its section in the list, a key of `ClickGuiScreen.GROUPS`; in Combat it is the game mode (Crystal, Cart, Spear x Mace, UHC, Sword). User-facing times are in ms (`CombatRules.ms`), ticks only inside the code.
+- `Module.addBindMode()` gives a module the Hold/Toggle row; keyed modules (`Combo`, AutoHitCrystal) do not take it.
 - Multi-step combat modules extend `modules/combat/Combo` (one sequence at a time, tick limit, cancel, swap back). Movement keys go through `KeyTaps`. Modules that hit players by themselves extend `AutoHit` (charge, delay, shield, crits). `HitSelect` runs first in `ModuleManager`, before anything that takes the player's clicks.
 
 ## Performance rules

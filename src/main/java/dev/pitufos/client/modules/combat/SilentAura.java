@@ -26,6 +26,7 @@ public final class SilentAura extends AutoHit {
     public SilentAura() {
         super("SilentAura", "Aims at the players around you and hits them. Your camera stays still.");
         addHitRules();
+        addBindMode();
     }
 
     @Override

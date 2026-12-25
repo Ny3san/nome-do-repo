@@ -53,6 +53,7 @@ public final class CrystalAura extends Module {
         super("CrystalAura", "Places and breaks crystals near an enemy. Your camera stays still.", Category.COMBAT, "Crystal");
         placeDelay.visibleWhen(place::on);
         swapBack.visibleWhen(place::on);
+        addBindMode();
     }
 
     @Override

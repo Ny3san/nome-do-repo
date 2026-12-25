@@ -70,13 +70,13 @@ public final class ModuleManager {
     public ModuleManager() {
         // Combat
         modules.add(new HitSelect()); // before the modules that take the player's clicks
+        modules.add(new OverTotem()); // before every module that swaps or clicks: Hotbar Refill takes the slot for a tick
         modules.add(new AutoHitCrystal());
         modules.add(new CrystalAura());
         modules.add(new SafeAnchor()); // before AnchorMacro, which waits for it
         modules.add(new AnchorMacro());
         modules.add(new AutoMace());
         modules.add(new AutoShieldBreaker());
-        modules.add(new OverTotem());
         modules.add(new InstaCart());
         modules.add(new AutoCobweb());
         modules.add(new DTap());
@@ -177,7 +177,7 @@ public final class ModuleManager {
         Rotations.tick();
         for (Module m : modules) if (runs(m)) {
             try {
-                m.onPreTick();
+                if (m.released()) m.setEnabled(false); else m.onPreTick();
             } catch (RuntimeException | LinkageError e) {
                 crashed(m, e);
             }

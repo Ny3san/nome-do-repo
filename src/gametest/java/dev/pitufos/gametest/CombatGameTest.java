@@ -57,6 +57,7 @@ public final class CombatGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (System.getenv("DRAY_DIR") != null) return; // that run plays DrayicGameTest
         this.context = context;
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> { if (entity instanceof MinecartTNT) cartsLoaded.add(level.getServer().getTickCount()); });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> { if (entity instanceof MinecartTNT) cartsGone.add(level.getServer().getTickCount()); });
@@ -84,6 +85,8 @@ public final class CombatGameTest implements FabricClientGameTest {
             run(only, "HitSwap", this::hitSwap);
             run(only, "AutoMace", this::autoMace);
             run(only, "CrystalAura", this::crystalAura);
+            run(only, "OverTotem", this::overTotem);
+            run(only, "AntiSuicide", this::antiSuicide);
             run(only, "Friends", this::friends);
             run(only, "Profiles", this::profiles);
             run(only, "Visuals", this::visuals);
@@ -153,6 +156,30 @@ public final class CombatGameTest implements FabricClientGameTest {
         expect(!boosted, "Core: ToggleSprint also boosts Freecam");
         context.getInput().releaseKey(o -> o.keyUp);
         client(mc -> { module("Freecam").setEnabled(false); sprint.setEnabled(false); return null; });
+        for (boolean stop : new boolean[] {true, false}) {
+            set("Freecam", "Stop When Hit", stop);
+            client(mc -> { module("Freecam").setEnabled(true); return null; });
+            context.waitTicks(3);
+            server.runCommand("damage @a[name=!Opponent,limit=1] 1");
+            context.waitTicks(4);
+            expect(module("Freecam").isEnabled() != stop, "Core: Freecam after a hit, Stop When Hit " + stop);
+            client(mc -> { module("Freecam").setEnabled(false); return null; });
+            context.waitTicks(15);
+        }
+        set("Freecam", "Stop When Hit", true);
+
+        Module held = module("CrystalAura");
+        set("CrystalAura", "Bind Mode", "Hold");
+        client(mc -> { held.bind.set(GLFW.GLFW_KEY_G); return null; });
+        context.waitTicks(2);
+        context.getInput().holdKey(GLFW.GLFW_KEY_G);
+        context.waitTicks(3);
+        var saved = client(mc -> { var json = new com.google.gson.JsonObject(); held.save(json); return json; });
+        expect(held.isEnabled() && !saved.get("enabled").getAsBoolean(), "Core: Bind Mode Hold, on " + held.isEnabled() + ", saved as " + saved.get("enabled"));
+        context.getInput().releaseKey(GLFW.GLFW_KEY_G);
+        context.waitTicks(3);
+        expect(!held.isEnabled(), "Core: Bind Mode Hold stays on after the key");
+        client(mc -> { held.bind.set(-1); return null; });
     }
 
     /** Runs at the opponent, hits, and hits again 12 ticks later. Returns how many hits had the sprint knockback. */
@@ -613,6 +640,28 @@ public final class CombatGameTest implements FabricClientGameTest {
             expect(after.size() >= 2 && after.stream().allMatch(Opponent.Hit::hurt), "Triggerbot: hits after the shield " + after + ", " + mode);
             expect(slot() == 0, "Triggerbot: slot not restored, " + mode);
         }
+        // Sprint jumps: only a hit that falls, is charged and does not sprint deals 1.5 times the 7 of the sword.
+        for (int delay : new int[] {0, 100}) {
+            reset(START.add(0, 0, -4), 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            opponentAt(0.5, FLOOR, 2.9);
+            aim(shown());
+            context.waitTicks(20);
+            set("Triggerbot", "Wait For Crits", true);
+            set("Triggerbot", "Delay", delay);
+            client(mc -> { module("Triggerbot").setEnabled(true); return null; });
+            for (var key : List.<java.util.function.Function<net.minecraft.client.Options, net.minecraft.client.KeyMapping>>of(o -> o.keySprint, o -> o.keyUp, o -> o.keyJump))
+                context.getInput().holdKey(key);
+            for (int i = 0; i < 60; i++) {
+                aim(shown());
+                context.waitTick();
+            }
+            context.getInput().releaseKey(o -> o.keyJump);
+            List<Opponent.Hit> hits = hits();
+            long crits = hits.stream().filter(h -> h.damage() > 10).count();
+            result("Triggerbot, crits, delay " + delay + ": " + crits + " of " + hits.size() + " hits, " + hits.stream().map(Opponent.Hit::damage).toList());
+            expect(crits >= 2, "Triggerbot: " + crits + " crits with delay " + delay);
+        }
     }
 
     private void silentAura() {
@@ -841,6 +890,53 @@ public final class CombatGameTest implements FabricClientGameTest {
         long smashes = hits().stream().filter(h -> h.source().equals("mace_smash") && h.hurt()).count();
         result("AutoMace, silent aim: " + hits() + ", slot " + slot());
         expect(smashes >= 1, "AutoMace: no smash");
+
+        // The Density mace, not the first one: 5 levels add about as much again as the fall itself.
+        reset(START, 0, 0);
+        give(1, enchanted(Items.MACE, Enchantments.BREACH, 4));
+        give(2, enchanted(Items.MACE, Enchantments.DENSITY, 5));
+        opponentAt(1.6, FLOOR, 1.6);
+        smashFrom(12);
+        result("AutoMace, two maces: " + hits() + ", slot " + slot());
+        expect(hits().stream().anyMatch(h -> h.source().equals("mace_smash") && h.damage() > 45), "AutoMace: not the Density mace " + hits());
+
+        // A raised shield: the axe first, then the smash. The faster the fall, the fewer ticks in reach.
+        int broken = 0, smashed = 0;
+        for (int height : new int[] {7, 8, 9, 10, 12, 14}) {
+            reset(START, 0, 0);
+            give(1, Items.MACE);
+            give(2, Items.DIAMOND_AXE);
+            opponentAt(0.5, FLOOR, 2.4);
+            shieldUp();
+            smashFrom(height);
+            boolean axe = hits().stream().anyMatch(h -> h.weapon().endsWith("axe")), smash = hits().stream().anyMatch(h -> h.source().equals("mace_smash") && h.hurt());
+            result("AutoMace, shield, from " + height + " blocks: shield broken " + axe + ", smash " + smash + ", slot " + slot());
+            expect(slot() == 0, "AutoMace, shield, from " + height + " blocks: slot " + slot());
+            if (axe) broken++;
+            if (smash) smashed++;
+        }
+        expect(broken == 6 && smashed >= 3, "AutoMace: broke " + broken + " of 6 shields and smashed " + smashed);
+
+        // Someone nearer, but under a roof: the smash goes to the player in sight.
+        reset(START, 0, 0);
+        give(1, Items.MACE);
+        server.runCommand("fill -1 -60 -1 1 -57 1 stone hollow");
+        opponentAt(2.6, FLOOR + 3, 0.5);
+        Opponent hidden = server.computeOnServer(s -> Opponent.join(s, "Other"));
+        server.runOnServer(s -> hidden.snapTo(0.5, FLOOR + 1, 0.5, 180, 0));
+        context.waitTicks(10);
+        smashFrom(14);
+        server.runOnServer(s -> s.getPlayerList().remove(hidden));
+        result("AutoMace, someone under a roof: " + hits());
+        expect(hits().stream().anyMatch(h -> h.source().equals("mace_smash") && h.hurt()), "AutoMace: aimed at a player behind a wall");
+    }
+
+    private void smashFrom(int height) {
+        set("AutoMace", "Auto Hit", "Silent Aim");
+        set("AutoMace", "Player Range", 8);
+        client(mc -> { module("AutoMace").setEnabled(true); return null; });
+        teleport(START.add(0, height, 0), 0, 0);
+        context.waitTicks(45);
     }
 
     private void crystalAura() {
@@ -849,16 +945,7 @@ public final class CombatGameTest implements FabricClientGameTest {
             server.runCommand("difficulty normal");
             give(0, Items.DIAMOND_SWORD);
             give(4, new ItemStack(Items.END_CRYSTAL, 16));
-            if (armor) {
-                ItemStack[] set = {enchanted(Items.NETHERITE_HELMET, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_CHESTPLATE, Enchantments.BLAST_PROTECTION, 4),
-                    enchanted(Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION, 4)};
-                onServer(me -> {
-                    me.setItemSlot(EquipmentSlot.HEAD, set[0]);
-                    me.setItemSlot(EquipmentSlot.CHEST, set[1]);
-                    me.setItemSlot(EquipmentSlot.LEGS, set[2]);
-                    me.setItemSlot(EquipmentSlot.FEET, set[3]);
-                });
-            }
+            if (armor) blastArmor();
             server.runCommand("setblock 0 -61 3 obsidian");
             opponentAt(0.5, FLOOR, 5.5);
             context.waitTicks(5);
@@ -872,6 +959,113 @@ public final class CombatGameTest implements FabricClientGameTest {
             if (armor) expect(blasts >= 2, "CrystalAura: " + blasts + " explosions");
             else expect(left == 16, "CrystalAura: went over Max Self Damage");
             expect(slot() == 0, "CrystalAura: slot not restored");
+        }
+        for (boolean creative : new boolean[] {false, true}) {
+            reset(START, 0, 0);
+            give(4, new ItemStack(Items.END_CRYSTAL, 16));
+            blastArmor();
+            server.runCommand("setblock 0 -61 3 obsidian");
+            opponentAt(0.5, FLOOR, 5.5);
+            server.runOnServer(s -> {
+                opponent.getAttribute(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE).setBaseValue(1); // the first blast would push them out of range
+                if (creative) opponent.setGameMode(GameType.CREATIVE);
+            });
+            context.waitTicks(5);
+            set("CrystalAura", "Only Vulnerable", true);
+            client(mc -> { module("CrystalAura").setEnabled(true); return null; });
+            context.waitTicks(40);
+            int left = server.computeOnServer(s -> me(s).getInventory().getItem(4).getCount());
+            List<Opponent.Hit> blasts = hits().stream().filter(h -> h.source().contains("explosion")).toList();
+            client(mc -> { module("CrystalAura").setEnabled(false); return null; });
+            result("CrystalAura, only vulnerable, creative " + creative + ": " + blasts + ", " + left + " of 16 left");
+            if (creative) expect(left == 16, "CrystalAura: used crystals on a creative player");
+            else expect(blasts.size() >= 2 && blasts.stream().allMatch(Opponent.Hit::hurt), "CrystalAura: hit during the immunity " + blasts);
+        }
+    }
+
+    private void blastArmor() {
+        ItemStack[] set = {enchanted(Items.NETHERITE_HELMET, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_CHESTPLATE, Enchantments.BLAST_PROTECTION, 4),
+            enchanted(Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION, 4)};
+        onServer(me -> {
+            me.setItemSlot(EquipmentSlot.HEAD, set[0]);
+            me.setItemSlot(EquipmentSlot.CHEST, set[1]);
+            me.setItemSlot(EquipmentSlot.LEGS, set[2]);
+            me.setItemSlot(EquipmentSlot.FEET, set[3]);
+        });
+    }
+
+    /** The totem breaks: the next one comes from the hotbar, and every slot is the old one again. */
+    private void overTotem() {
+        for (String run : new String[] {"alone", "with CrystalAura", "single totem", "off"}) {
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            give(4, new ItemStack(Items.END_CRYSTAL, 16));
+            if (!run.startsWith("single")) give(3, Items.TOTEM_OF_UNDYING);
+            onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
+            boolean aura = run.startsWith("with");
+            if (aura) blastArmor();
+            server.runCommand("setblock 0 -61 3 obsidian");
+            opponentAt(0.5, FLOOR, 5.5);
+            set("Over Totem", "Hotbar Refill", !run.equals("off"));
+            client(mc -> { module("Over Totem").setEnabled(true); module("CrystalAura").setEnabled(aura); return null; });
+            context.waitTicks(10);
+            if (aura) onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY)); // the crystals would kill at the 1 health a totem leaves
+            else server.runCommand("damage @a[name=!Opponent,limit=1] 5000 minecraft:generic");
+            int took = 0;
+            while (took < 40 && !server.computeOnServer(s -> me(s).getOffhandItem().is(Items.TOTEM_OF_UNDYING) && me(s).getInventory().getItem(3).isEmpty())) {
+                context.waitTick();
+                took++;
+            }
+            context.waitTicks(5);
+            client(mc -> { module("CrystalAura").setEnabled(false); return null; });
+            context.waitTicks(3);
+            boolean moved = server.computeOnServer(s -> me(s).getOffhandItem().is(Items.TOTEM_OF_UNDYING));
+            boolean alive = server.computeOnServer(s -> me(s).isAlive());
+            result("OverTotem, " + run + ": moved " + moved + " after " + took + " ticks, slot " + slot() + ", alive " + alive);
+            boolean expected = !run.startsWith("single") && !run.equals("off");
+            expect(moved == expected && slot() == 0 && alive, "OverTotem, " + run + ": moved " + moved + ", slot " + slot() + ", alive " + alive);
+        }
+    }
+
+    /** An explosion that would kill: only with the option off or a totem in the offhand. */
+    private void antiSuicide() {
+        for (String name : new String[] {"AnchorMacro", "AutoHitCrystal"}) for (int run = 0; run < 3; run++) {
+            boolean anchor = name.equals("AnchorMacro"), option = run != 1, totem = run == 2;
+            reset(START, 0, 0);
+            server.runCommand("difficulty normal");
+            if (anchor) server.runCommand("setblock 0 -60 2 respawn_anchor[charges=1]");
+            else server.runCommand("setblock 0 -61 2 obsidian");
+            give(4, new ItemStack(Items.END_CRYSTAL, 16));
+            onServer(me -> {
+                me.getAttribute(Attributes.MAX_HEALTH).setBaseValue(4);
+                me.setHealth(4);
+                if (totem) me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            });
+            set(name, "Anti Suicide", option);
+            aim(anchor ? new Vec3(0.5, FLOOR + 0.5, 2.5) : new Vec3(0.5, FLOOR, 2.5));
+            context.waitTicks(5);
+            if (anchor) {
+                client(mc -> { module(name).setEnabled(true); return null; });
+                context.getInput().holdKeyFor(o -> o.keyUse, 10);
+            } else {
+                client(mc -> { module(name).bind.set(GLFW.GLFW_KEY_G); return null; });
+                context.waitTicks(2);
+                context.getInput().holdKey(GLFW.GLFW_KEY_G);
+                context.waitTicks(20);
+                context.getInput().releaseKey(GLFW.GLFW_KEY_G);
+                client(mc -> { module(name).bind.set(-1); return null; });
+            }
+            context.waitTicks(5);
+            boolean used = server.computeOnServer(s -> anchor ? s.overworld().getBlockState(new BlockPos(0, FLOOR, 2)).isAir()
+                : me(s).getInventory().getItem(4).getCount() < 16);
+            boolean alive = server.computeOnServer(s -> me(s).isAlive());
+            result(name + ", 4 health, anti suicide " + option + ", totem " + totem + ": used " + used + ", alive " + alive);
+            expect(used == (!option || totem) && alive == (option || totem), name + ": anti suicide " + option + ", totem " + totem + ", used " + used + ", alive " + alive);
+            if (!alive) {
+                client(mc -> { mc.player.respawn(); return null; });
+                context.waitTicks(80);
+                context.setScreen(() -> null);
+            }
         }
     }
 
@@ -899,7 +1093,58 @@ public final class CombatGameTest implements FabricClientGameTest {
             context.takeScreenshot("esp-" + mode.toLowerCase(Locale.ROOT));
         }
         set("PlayerESP", "Mode", "Corners");
+
+        // Totem pops stand behind the name until the player dies.
+        Opponent other = server.computeOnServer(s -> Opponent.join(s, "Other"));
+        server.runOnServer(s -> {
+            other.snapTo(-1.5, FLOOR, 3.5, 180, 0);
+            other.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        });
+        context.waitTicks(70); // players take no damage before their client has loaded
+        server.runCommand("damage Other 5000 minecraft:generic");
+        context.waitTicks(5);
+        int popped = client(mc -> ((java.util.Map<?, ?>) read(module("PlayerESP"), "pops")).size());
+        context.takeScreenshot("esp-totem-pop");
+        server.runCommand("damage Other 5000 minecraft:generic");
+        context.waitTicks(15);
+        server.runCommand("damage Other 5000 minecraft:generic");
+        context.waitTicks(5);
+        int after = client(mc -> ((java.util.Map<?, ?>) read(module("PlayerESP"), "pops")).size());
+        server.runOnServer(s -> s.getPlayerList().remove(other));
+        result("PlayerESP: pops of " + popped + " player, after their death " + after);
+        expect(popped == 1 && after == 0, "PlayerESP: totem pops " + popped + ", after the death " + after);
         client(mc -> { module("PlayerESP").setEnabled(false); return null; });
+
+        server.runCommand("setblock -2 -60 4 furnace");
+        server.runCommand("setblock 0 -60 5 chest");
+        for (boolean machines : new boolean[] {false, true}) {
+            set("StorageESP", "Machines", machines);
+            client(mc -> { module("StorageESP").setEnabled(true); return null; });
+            context.waitTicks(15);
+            context.takeScreenshot("storage-machines-" + machines);
+            client(mc -> { module("StorageESP").setEnabled(false); return null; });
+        }
+        set("StorageESP", "Machines", false);
+
+        // A pearl of someone else, already in the air.
+        client(mc -> { module("Trajectories").setEnabled(true); return null; });
+        server.runCommand("summon minecraft:ender_pearl -4 -57 2 {Motion:[0.35d,0.5d,0.6d]}");
+        context.waitTicks(4);
+        Vec3 lands = client(mc -> {
+            var flights = (List<?>) read(module("Trajectories"), "flights");
+            return flights.isEmpty() ? null : (Vec3) ((List<?>) flights.getFirst()).getLast();
+        });
+        context.takeScreenshot("trajectory-flying-pearl");
+        Vec3 last = null;
+        for (int i = 0; i < 60; i++) {
+            Vec3 at = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl.class,
+                new net.minecraft.world.phys.AABB(-40, -64, -5, 40, 0, 90)).stream().findFirst().map(net.minecraft.world.entity.Entity::position).orElse(null));
+            if (at != null) last = at;
+            context.waitTick();
+        }
+        result("Trajectories, pearl in flight: drawn end " + lands + ", last seen " + last);
+        expect(lands != null && last != null && lands.distanceTo(last) < 1.5, "Trajectories: flying pearl drawn to " + lands + ", flew to " + last);
+        client(mc -> { module("Trajectories").setEnabled(false); return null; });
 
         opponentAt(8.5, FLOOR, 0.5);
         teleport(START, 0, -8);
@@ -1087,11 +1332,11 @@ public final class CombatGameTest implements FabricClientGameTest {
         point(5, 5);
         shot("v2-combat");
         menuCost("Menu v2, combat");
-        Module first = client(mc -> (Module) ((List<?>) read(mc.gui.screen(), "listed")).getFirst());
+        Module first = client(mc -> (Module) ((List<?>) read(mc.gui.screen(), "listed")).get(1)); // AutoHitCrystal, below Over Totem
         boolean before = first.isEnabled();
-        clickAt(60, 78 + 15 + 12, 0);
+        clickAt(60, 78 + 15 + 12 + 29, 0);
         expect(first.isEnabled() != before, "MenuV2: a click did not switch " + first.name);
-        clickAt(60, 78 + 15 + 12, 1);
+        clickAt(60, 78 + 15 + 12 + 29, 1);
         context.waitTicks(10);
         expect(first.isEnabled() != before && screen("opened") == first, "MenuV2: a right click did not open " + first.name);
         shot("v2-card");
