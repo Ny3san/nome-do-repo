@@ -73,3 +73,10 @@ fabricApi {
         eula = false
     }
 }
+
+// DRAY_DIR = folder with the Drayic bot mod and "map/Dray Map": the game test then plays the drills of that map instead.
+if (System.getenv('DRAY_DIR')) {
+    dependencies {
+        gametestRuntimeOnly fileTree(System.getenv('DRAY_DIR')) { include 'drayic-bots-*.jar' }
+    }
+}

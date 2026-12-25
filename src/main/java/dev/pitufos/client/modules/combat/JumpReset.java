@@ -1,6 +1,5 @@
 package dev.pitufos.client.modules.combat;
 
-import dev.pitufos.client.PitufosClient;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.setting.BoolSetting;
@@ -12,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 /** Jumps with the hit that knocks the player back, or measures how well the player does it. */
 public final class JumpReset extends Module {
@@ -31,6 +31,8 @@ public final class JumpReset extends Module {
 
     private int tick, jumpAt = -1, hitTick = -1, jumpTick = -10;
     private boolean jumping;
+    /** The player's own velocity at the end of the last tick: another one means the server sent knockback. */
+    private Vec3 moved;
 
     public JumpReset() {
         super("JumpReset", "Jumps when a player or mob hits you on the ground, for less knockback.", Category.COMBAT, "Sword");
@@ -58,7 +60,6 @@ public final class JumpReset extends Module {
         }
         if (jumpAt != tick) return;
         jumpAt = -1;
-        PitufosClient.LOGGER.debug("JumpReset: jump due, on ground {}", p.onGround());
         if (p.onGround()) KeyTaps.jump = 1;
     }
 
@@ -67,6 +68,7 @@ public final class JumpReset extends Module {
     public void onTick() {
         LocalPlayer p = mc.player;
         if (p == null) return;
+        moved = p.getDeltaMovement();
         boolean was = jumping;
         jumping = p.input.keyPresses.jump();
         if (jumping && !was) jumpTick = tick;
@@ -84,9 +86,10 @@ public final class JumpReset extends Module {
     }
 
     /** A hit with knockback arrived since the last tick. */
-    private static boolean hurtNow(LocalPlayer p) {
+    // Not "pushed upwards": someone who landed a tick ago is still in the air for the server, which then sends no lift.
+    private boolean hurtNow(LocalPlayer p) {
         DamageSource source = p.getLastDamageSource();
-        return p.hurtTime > 0 && p.hurtTime == p.hurtDuration && p.onGround() && p.getDeltaMovement().y > 0
+        return p.hurtTime > 0 && p.hurtTime == p.hurtDuration && p.onGround() && p.getDeltaMovement() != moved
             && source != null && source.getEntity() instanceof LivingEntity && !source.is(DamageTypeTags.IS_EXPLOSION);
     }
 }

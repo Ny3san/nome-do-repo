@@ -4,7 +4,7 @@
   "version": "1",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["dev.pitufos.gametest.CombatGameTest"]
+    "fabric-client-gametest": ["dev.pitufos.gametest.CombatGameTest", "dev.pitufos.gametest.DrayicGameTest"]
   },
   "depends": { "pitufosclient": "*" }
 }
