@@ -55,7 +55,6 @@ import java.util.Locale;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 
 public final class ModuleManager {
@@ -160,14 +159,14 @@ public final class ModuleManager {
 
     private void switchOffBroken() {
         if (broken.isEmpty()) return;
-        LocalPlayer p = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
         for (Module m : broken) {
             try {
                 m.setEnabled(false);
             } catch (RuntimeException | LinkageError e) {
                 PitufosClient.LOGGER.error("{} could not clean up", m.name, e);
             }
-            if (p != null) p.sendOverlayMessage(Component.literal(m.displayName + " had an error and was switched off (see the log)"));
+            if (mc.player != null) mc.player.sendOverlayMessage(Component.literal(m.displayName + " had an error and was switched off (see the log)"));
         }
         broken.clear();
     }
