@@ -10,7 +10,6 @@ public class ColorSetting extends Setting<Integer> {
     public int r, g, b, a;
     public boolean rainbow;
     public double rainbowSpeed = 1.0;
-    public boolean expanded; // GUI state only
 
     public ColorSetting(String name, int argb) {
         super(name, argb);

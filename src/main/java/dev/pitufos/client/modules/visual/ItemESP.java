@@ -24,25 +24,33 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import org.joml.Intersectiond;
 import org.joml.Vector2d;
 
 public final class ItemESP extends Module {
     private static final int PER_CHUNK = 512, MAX_BLOCKS = 4096;
+    private final HeaderSetting hTargets = add(new HeaderSetting("Targets"));
     private final ItemListSetting items = add(new ItemListSetting("Items").desc("Left-click to select, right-click to change color."));
-    private final BoolSetting inspect = add(new BoolSetting("Look-to-inspect", true));
-    private final BoolSetting perItem = add(new BoolSetting("Per-item Colors", true));
-    private final ColorSetting color = add(new ColorSetting("Color", "#FFD93D"));
     private final BoolSetting drops = add(new BoolSetting("Dropped Items", true));
     private final BoolSetting placed = add(new BoolSetting("Placed Blocks", true));
-    private final NumberSetting range = add(new NumberSetting("Range", 64, 8, 256, 4).suffix("m"));
+    private final BoolSetting ghosts = add(new BoolSetting("Removed / Hidden", true).desc("Also mark the 16x16x16 area whose block palette still lists a selected block that is not visible there: removed, or hidden by the server."));
+    private final HeaderSetting hInspection = add(new HeaderSetting("Inspection"));
+    private final BoolSetting inspect = add(new BoolSetting("Look-to-inspect", true));
+    private final HeaderSetting hDisplay = add(new HeaderSetting("Display"));
     private final ModeSetting style = add(new ModeSetting("Style", "Outline", EspDraw.STYLES));
     private final NumberSetting width = add(new NumberSetting("Line Width", 2, 0.5, 8, 0.5));
     private final NumberSetting opacity = add(new NumberSetting("Fill Opacity", 0.12, 0.01, 1, 0.01));
+    private final NumberSetting range = add(new NumberSetting("Range", 64, 8, 256, 4).suffix("m"));
     private final BoolSetting walls = add(new BoolSetting("Through Walls", true));
+    private final HeaderSetting hLines = add(new HeaderSetting("Lines"));
     private final BoolSetting tracers = add(new BoolSetting("Tracers", false));
+    private final HeaderSetting hColors = add(new HeaderSetting("Colors"));
+    private final BoolSetting perItem = add(new BoolSetting("Per-item Colors", true));
+    private final ColorSetting color = add(new ColorSetting("Color", "#FFD93D"));
 
     private record Selection(ItemStack icon, int color) {}
     private final Map<Item, Selection> wantedItems = new IdentityHashMap<>();
@@ -53,6 +61,8 @@ public final class ItemESP extends Module {
     private record Marker(BlockPos pos, Selection selection) {}
     private final ChunkScan<Marker> scanner = new ChunkScan<>(this::scanChunk, 8);
     private final List<Marker> blocks = new ArrayList<>();
+    private record Ghost(AABB box, Selection selection) {}
+    private final List<Ghost> ghostAreas = new ArrayList<>();
     private final List<ItemEntity> dropped = new ArrayList<>();
     private int version = -1, ticks, scanY;
     private final Vector2d hit = new Vector2d();
@@ -64,6 +74,7 @@ public final class ItemESP extends Module {
     public ItemESP() {
         super("ItemESP", "Highlights selected blocks and drops. Aim at a box to inspect it.", Category.VISUAL, "ESP");
         color.visibleWhen(() -> !perItem.on());
+        ghosts.visibleWhen(placed::on);
         opacity.visibleWhen(() -> !style.is("Outline"));
         width.visibleWhen(() -> !style.is("Fill") || tracers.on());
         Layers.onRelease(Layers.Layer.WORLD, this::releaseWorld);
@@ -75,6 +86,7 @@ public final class ItemESP extends Module {
         scanner.clear();
         targets.release();
         blocks.clear();
+        ghostAreas.clear();
         dropped.clear();
         wantedItems.clear();
         wantedBlocks.clear();
@@ -113,7 +125,8 @@ public final class ItemESP extends Module {
         int y = (int) Math.floor(camera.y);
         if (Math.abs(scanY - y) > 8 || ticks == 1) {
             scanY = y;
-            scanner.clear();
+            // only a chunk that hit the cap depends on the camera height
+            scanner.refresh(found -> found.size() == PER_CHUNK);
         }
         int radius = (int) Math.ceil(range.dbl() / 16.0);
         blocks.clear();
@@ -126,6 +139,13 @@ public final class ItemESP extends Module {
             blocks.add(current == marker.selection() ? marker : new Marker(p, current));
             if (blocks.size() == 2 * MAX_BLOCKS) break;
         }
+        ghostAreas.clear();
+        if (ghosts.on()) PaletteGhosts.forEach(mc.level, (int) Math.floor(camera.x) >> 4, (int) Math.floor(camera.z) >> 4, radius, (chunk, section) -> {
+            for (Block block : section.blocks()) {
+                Selection selection = wantedBlocks.get(block);
+                if (selection != null) ghostAreas.add(new Ghost(section.box(), selection));
+            }
+        });
     }
 
     private static int offset(int step) {
@@ -144,12 +164,16 @@ public final class ItemESP extends Module {
             if (s.hasOnlyAir() || !s.maybeHas(st -> wantedBlocks.containsKey(st.getBlock()))) continue;
             int baseY = chunk.getSectionYFromSectionIndex(i) << 4;
             int start = Math.clamp(scanY - baseY, 0, 15);
+            BlockState unwanted = null;
             for (int j = 0; j < 32; j++) {
                 int y = start + offset(j);
                 if (y < 0 || y > 15) continue;
                 for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-                    Selection selection = wantedBlocks.get(s.getBlockState(x, y, z).getBlock());
-                    if (selection == null) continue;
+                    BlockState state = s.getBlockState(x, y, z);
+                    // terrain comes in long runs of one block
+                    if (state == unwanted) continue;
+                    Selection selection = wantedBlocks.get(state.getBlock());
+                    if (selection == null) { unwanted = state; continue; }
                     var pos = new BlockPos(chunk.getPos().getMinBlockX() + x, baseY + y, chunk.getPos().getMinBlockZ() + z);
                     out.add(new Marker(pos, selection));
                     if (out.size() >= PER_CHUNK) return out;
@@ -191,6 +215,10 @@ public final class ItemESP extends Module {
                 Selection selection = marker.selection();
                 box(view, x, y, z, 0.502, selection.icon(), selection.color(), false);
             }
+            if (ghosts.on()) for (int i = 0; i < ghostAreas.size(); i++) {
+                Ghost ghost = ghostAreas.get(i);
+                targets.add(ghost.box(), 0, ghost.selection().color());
+            }
         }
         int base = perItem.on() ? 0xFFFFFFFF : color.argb();
         palette[0] = base;
@@ -207,7 +235,8 @@ public final class ItemESP extends Module {
     }
 
     private boolean visible(EspDraw.View view, double x, double y, double z) {
-        return view.dist2(x, y, z) <= draw.range * draw.range && view.inFront(x, y, z, 0.9);
+        return view.dist2(x, y, z) <= draw.range * draw.range
+                && (tracers.on() || view.onScreen(x, y, z, 0.9));
     }
 
     private void box(EspDraw.View v, double x, double y, double z, double h, ItemStack stack, int rgb, boolean drop) {

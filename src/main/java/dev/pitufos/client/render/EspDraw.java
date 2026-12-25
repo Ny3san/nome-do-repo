@@ -20,10 +20,15 @@ public final class EspDraw {
     public static final Matrix4f BOB = new Matrix4f();
 
     /** World point that lands on the crosshair, used as the origin of tracers. */
-    public static Vec3 tracerOrigin() {
+    public static Vec3 tracerOrigin() { return unbob(0.6f); }
+
+    /** Where the bobbing really puts the camera: points in line with it share a pixel. */
+    public static Vec3 tracerEye() { return unbob(0); }
+
+    private static Vec3 unbob(float ahead) {
         Camera cam = Minecraft.getInstance().gameRenderer.mainCamera();
         // undo the bobbing the projection will apply, so walking and jumping do not move the start point
-        Vector3f p = BOB.invert(new Matrix4f()).transformPosition(new Vector3f(0, 0, -0.6f)).rotate(cam.rotation());
+        Vector3f p = BOB.invert(new Matrix4f()).transformPosition(new Vector3f(0, 0, -ahead)).rotate(cam.rotation());
         return cam.position().add(p.x, p.y, p.z);
     }
 
@@ -41,6 +46,8 @@ public final class EspDraw {
     public static final class View {
         public final Vec3 cam;
         private final double fx, fy, fz;
+        /** Cone around the view direction that holds the whole screen. */
+        final double coneCos, coneSin;
         public double fx() { return fx; }
         public double fy() { return fy; }
         public double fz() { return fz; }
@@ -50,6 +57,12 @@ public final class EspDraw {
             cam = c.position();
             Vector3f f = new Vector3f(0, 0, -1).rotate(c.rotation());
             fx = f.x; fy = f.y; fz = f.z;
+            var window = Minecraft.getInstance().getWindow();
+            double corner = Math.hypot(1, (double) window.getWidth() / Math.max(1, window.getHeight()));
+            // 8 degrees to spare for view bobbing
+            double angle = Math.min(Math.atan(Math.tan(Math.toRadians(c.getFov()) * 0.5) * corner) + Math.toRadians(8), Math.toRadians(89));
+            coneCos = Math.cos(angle);
+            coneSin = Math.sin(angle);
         }
 
         /** Squared distance from the camera to a point. */
@@ -61,6 +74,12 @@ public final class EspDraw {
         /** False when the point lies behind the camera plane by more than {@code margin} blocks. */
         public boolean inFront(double x, double y, double z, double margin) {
             return (x - cam.x) * fx + (y - cam.y) * fy + (z - cam.z) * fz > -margin;
+        }
+
+        /** False when a sphere around the point is certainly off screen. */
+        public boolean onScreen(double x, double y, double z, double radius) {
+            double along = (x - cam.x) * fx + (y - cam.y) * fy + (z - cam.z) * fz;
+            return Math.sqrt(Math.max(0, dist2(x, y, z) - along * along)) * coneCos - along * coneSin <= radius;
         }
     }
 

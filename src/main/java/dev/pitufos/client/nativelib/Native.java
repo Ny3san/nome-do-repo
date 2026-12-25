@@ -45,5 +45,11 @@ public final class Native {
     /** Advances menu particles stored as 8 floats each. */
     public static native void stepParticles(long data, int count, float dt, float time);
 
+    /** Clips the menu's drawing commands and expands them into vertices. Returns the number of vertices. */
+    public static native int buildMenu(long commands, int count, long out);
+
+    /** Moves the petals of the second menu, 10 floats each. */
+    public static native void stepPetals(long data, int count, float dt, float time);
+
     private Native() {}
 }

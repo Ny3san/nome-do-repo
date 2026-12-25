@@ -10,15 +10,15 @@ Cada módulo fica exatamente na pasta que corresponde à categoria exibida no GU
 |---|---|---|
 | Combat | `modules/combat` | Combate automático, armas, escudos e totens |
 | Movement | `modules/movement` | Voo, velocidade, passo e movimentação |
-| Misc | `modules/misc` | Utilitários, inventário, interação e filtros compartilhados como AntiBot |
-| Visual | `modules/visual` | ESP, iluminação, câmera e efeitos visuais |
+| Misc | `modules/misc` | Utilitários, privacidade (Streamer Mode), interação e filtros compartilhados como AntiBot |
+| Visual | `modules/visual` | ESP, iluminação, câmera, efeitos de tela e destaque de itens |
 | DrDonut | `modules/DrDonut` | Ferramentas específicas do DrDonut e localização |
 
 O nome do pacote deve ser `dev.pitufos.client.modules.<pasta>`. Um módulo Visual deve usar `Category.VISUAL`, por exemplo `PlayerESP` em `modules/visual`.
 
 ## Registro obrigatório
 
-O AntiBot fica em Misc → Filters. Todo módulo que avalia outros jogadores deve ignorar quem retornar `true` em `AntiBot.isBot(player)` antes de marcar, contar, alertar ou selecionar alvos. A regra vale para PlayerESP, ChunkFinder e AutoMace. Com o filtro ligado, nomes inválidos e perfis ausentes do TAB ficam de fora. Desligado, o filtro deixa passar todos os jogadores. Teste os dois estados ao adicionar um módulo.
+O AntiBot fica em Misc → Filters. Todo módulo que avalia outros jogadores deve ignorar quem retornar `true` em `AntiBot.isBot(player)` antes de marcar, contar, alertar ou selecionar alvos. A regra vale para PlayerESP, BaseFinder e AutoMace. Com o filtro ligado, nomes inválidos e perfis ausentes do TAB ficam de fora. Desligado, o filtro deixa passar todos os jogadores. Teste os dois estados ao adicionar um módulo.
 
 Todo módulo precisa ser importado e instanciado uma vez no construtor de `module/ModuleManager.java`. A ordem do registro define a ordem em algumas telas. Não registre uma classe duplicada nem deixe uma classe em uma pasta diferente da categoria.
 
@@ -29,6 +29,9 @@ Um módulo estende `dev.pitufos.client.module.Module` e chama o construtor com n
 - `onEnable` para iniciar ou limpar estado.
 - `onDisable` para liberar estado próprio.
 - `onTick` para lógica periódica e coleta de dados.
+- `onPreTick` para agir antes de o vanilla ler cliques e mirar (início do tick).
+- `onKeybind` para o que o bind faz; o padrão é `toggle()`. `bindDown()` diz se o bind (tecla ou botão do mouse) está pressionado.
+- `Rotations.silent(player, ponto)` para mirar sem mover a câmera; chame a cada `onPreTick` enquanto precisar.
 - `onRender3d(LevelRenderContext)` somente para emitir geometria já preparada.
 - `add(new Setting(...))` para todas as opções exibidas no GUI.
 
@@ -50,7 +53,7 @@ O descarte acontece no tick do cliente ou em handlers de input. Nunca libere um 
 
 ## Configurações
 
-Use `BoolSetting`, `NumberSetting`, `ModeSetting`, `ColorSetting` e `HeaderSetting`. Toda configuração deve ter um nome estável, valores dentro de limites válidos e `visibleWhen` quando depender de outra opção. Não crie configurações que não sejam usadas pela implementação.
+Use `BoolSetting`, `NumberSetting`, `RangeSetting`, `ModeSetting`, `ColorSetting`, `TextSetting`, `KeybindSetting` e `HeaderSetting`. Toda configuração deve ter um nome estável, valores dentro de limites válidos e `visibleWhen` quando depender de outra opção. Não crie configurações que não sejam usadas pela implementação. Em ESPs e finders, separe as opções com `HeaderSetting` nesta ordem, usando só as seções que o módulo precisa: Targets (ou Search), Inspection, Display, Lines, Colors.
 
 ## Checklist antes de publicar
 

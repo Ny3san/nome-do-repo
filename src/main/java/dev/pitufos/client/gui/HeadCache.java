@@ -97,6 +97,7 @@ public final class HeadCache {
     public static boolean draw(GuiGraphicsExtractor c, String name, int x, int y, int size) {
         Entry e = entry(name);
         if (e == null || e.state != OK) return false;
+        MenuBatch.flush(c);
         c.blit(RenderPipelines.GUI_TEXTURED, e.id, x, y, 0, 0, size, size, e.w, e.h, e.w, e.h);
         return true;
     }
@@ -162,7 +163,7 @@ public final class HeadCache {
         }
     }
 
-    static byte[] get(String url) throws IOException, InterruptedException {
+    public static byte[] get(String url) throws IOException, InterruptedException {
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(8))
             .header("User-Agent", "PitufosClient")
@@ -174,7 +175,7 @@ public final class HeadCache {
     }
 
     /** Mojang name -> UUID lookup (undashed). Throws if the name has no account. */
-    private static String uuidOf(String key) throws IOException, InterruptedException {
+    public static String uuidOf(String key) throws IOException, InterruptedException {
         String json = new String(get(String.format(MOJANG, key)), StandardCharsets.UTF_8);
         Matcher m = UUID_FIELD.matcher(json);
         if (!m.find()) throw new IOException("no UUID for " + key);
@@ -186,7 +187,7 @@ public final class HeadCache {
     }
 
     /** UUID -> skin texture URL, read from the base64 "textures" property of the profile. */
-    private static String skinUrl(String uuid) throws IOException, InterruptedException {
+    public static String skinUrl(String uuid) throws IOException, InterruptedException {
         String profile = new String(get(String.format(PROFILE, uuid)), StandardCharsets.UTF_8);
         Matcher v = TEXTURES_VALUE.matcher(profile);
         if (!v.find()) throw new IOException("no textures for " + uuid);

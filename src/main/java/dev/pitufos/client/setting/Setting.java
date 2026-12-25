@@ -6,6 +6,7 @@ import java.util.function.BooleanSupplier;
 /** Base class for every configurable value of a module. */
 public abstract class Setting<T> {
     public final String name;
+    public final String displayName;
     public String description = "";
     protected T value;
     private final T defaultValue;
@@ -13,6 +14,7 @@ public abstract class Setting<T> {
 
     protected Setting(String name, T defaultValue) {
         this.name = name;
+        this.displayName = name.replaceAll("([a-z])([A-Z])", "$1 $2");
         this.value = defaultValue;
         this.defaultValue = defaultValue;
     }

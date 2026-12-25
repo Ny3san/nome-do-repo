@@ -1,65 +1,58 @@
 package dev.pitufos.client.config;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.pitufos.client.PitufosClient;
 import dev.pitufos.client.module.Module;
-import dev.pitufos.client.modules.DrDonut.BaseClues.Kind;
 import dev.pitufos.client.setting.Setting;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import net.fabricmc.loader.api.FabricLoader;
 
 public final class ConfigManager {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    public static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("pitufosclient.json");
-
-    public static boolean save() {
-        try {
-            JsonObject root = new JsonObject();
-            JsonObject mods = new JsonObject();
-            for (Module m : PitufosClient.modules().all()) {
-                JsonObject o = new JsonObject();
-                m.save(o);
-                mods.add(m.name, o);
-            }
-            root.add("modules", mods);
-            JsonObject gui = new JsonObject();
-            for (Setting<?> s : GuiSettings.ALL) gui.add(s.name, s.save());
-            root.add("gui", gui);
-            root.add("friends", Friends.save());
-            Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, GSON.toJson(root));
-            return true;
-        } catch (IOException | RuntimeException e) {
-            PitufosClient.LOGGER.error("Could not save config", e);
-            return false;
+    /** The live settings, as a profile file holds them. */
+    static JsonObject live() {
+        JsonObject root = new JsonObject();
+        JsonObject mods = new JsonObject();
+        for (Module m : PitufosClient.modules().all()) {
+            JsonObject o = new JsonObject();
+            m.save(o);
+            mods.add(m.configKey(), o);
         }
+        root.add("modules", mods);
+        JsonObject gui = new JsonObject();
+        for (Setting<?> s : GuiSettings.ALL) gui.add(s.name, s.save());
+        root.add("gui", gui);
+        return root;
     }
 
-    public static boolean load() {
-        if (!Files.exists(FILE)) return false;
+    /** Keeps the live settings, see {@link Profiles#write}. */
+    public static boolean save() { return Profiles.write(live()); }
+
+    /** Makes a profile live. Whatever it does not mention, or holds broken, goes back to its default. */
+    static void apply(JsonObject root) {
+        JsonObject mods = root.get("modules") instanceof JsonObject o ? o : new JsonObject();
         try {
-            JsonObject root = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
-            if (root.has("modules")) {
-                JsonObject mods = root.getAsJsonObject("modules");
-                mergeFinders(mods);
-                for (Module m : PitufosClient.modules().all()) {
-                    if (mods.has(m.name)) m.load(mods.getAsJsonObject(m.name));
-                }
+            mergeFinders(mods);
+        } catch (RuntimeException e) {
+            PitufosClient.LOGGER.error("Could not convert the old finder settings", e);
+        }
+        for (Module m : PitufosClient.modules().all()) {
+            m.resetSettings();
+            m.bind.reset();
+            JsonObject o = mods.get(m.configKey()) instanceof JsonObject saved ? saved : new JsonObject();
+            try {
+                m.load(o);
+            } catch (RuntimeException e) {
+                PitufosClient.LOGGER.error("Could not load the settings of {}", m.name, e);
+                m.setEnabled(false);
             }
-            if (root.has("gui")) {
-                JsonObject gui = root.getAsJsonObject("gui");
-                for (Setting<?> s : GuiSettings.ALL) if (gui.has(s.name)) s.load(gui.get(s.name));
+            if (!o.has("enabled")) m.setEnabled(false);
+        }
+        JsonObject gui = root.get("gui") instanceof JsonObject o ? o : new JsonObject();
+        for (Setting<?> s : GuiSettings.ALL) {
+            s.reset();
+            try {
+                s.load(gui.get(s.name));
+            } catch (RuntimeException e) {
+                PitufosClient.LOGGER.error("Could not load {}", s.name, e);
             }
-            if (root.has("friends")) Friends.load(root.getAsJsonArray("friends"));
-            return true;
-        } catch (IOException | RuntimeException e) {
-            PitufosClient.LOGGER.error("Could not load config", e);
-            return false;
         }
     }
 
@@ -92,7 +85,6 @@ public final class ConfigManager {
                 settings.addProperty("Render", true);
                 settings.addProperty("Block Markers", true);
                 settings.addProperty("Alerts", "Off");
-                settings.addProperty("Live Players", false);
                 settings.remove("Fill Opacity");
             }
         }
@@ -104,40 +96,19 @@ public final class ConfigManager {
         }
         if (!useBase) settings.addProperty("Discovery panel", baseOn && old != null && old.has("Discovery panel")
                 && old.get("Discovery panel").getAsBoolean());
-        String method = old != null && old.has("Method") ? old.get("Method").getAsString() : "Classic";
-        JsonObject original = settings.deepCopy();
-        for (var kind : Kind.values()) {
-            if (kind == Kind.LIVE) continue;
-            String prior = switch (kind) {
-                case HIDDEN -> "Amethyst";
-                case EQUIPMENT -> "Storage";
-                case MACHINE -> "Redstone parts";
-                default -> kind.label;
-            };
-            String key = "Signal " + prior;
-            boolean inChunk = !original.has(key) || original.get(key).getAsBoolean();
-            boolean inBase = switch (kind) {
-                case STORAGE, EQUIPMENT, MACHINE -> method.equals("Classic") || method.equals("Objects");
-                case GROWTH, CRYSTAL -> method.equals("Classic") || method.equals("Activity clues");
-                case LIGHT -> method.equals("Classic") || method.equals("Lights");
-                case HIDDEN -> !method.equals("Objects");
-                default -> false;
-            };
-            settings.addProperty("Signal " + kind.label, useBase ? inBase : inChunk || (baseOn && inBase));
-        }
         primary.add("settings", settings);
         mods.add("Base Finder", primary);
         mods.remove("Chunk Finder");
     }
 
+    /** The live settings only. Friends are not part of a profile. */
     public static void resetAll() {
         for (Module m : PitufosClient.modules().all()) {
             m.resetSettings();
-            m.bind = -1;
+            m.bind.reset();
             m.setEnabled(false);
         }
         for (Setting<?> s : GuiSettings.ALL) s.reset();
-        Friends.NAMES.clear();
     }
 
     private ConfigManager() {}

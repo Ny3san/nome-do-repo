@@ -23,7 +23,9 @@ import net.minecraft.resources.Identifier;
 /** Rasterize the small sans-serif labels and icons once, without changing the game's font. */
 public final class UiAtlas {
     static final Identifier ID = Identifier.fromNamespaceAndPath(PitufosClient.MOD_ID, "dynamic/menu");
-    static final int CELL = 24, SIZE = CELL * 16, HEIGHT = SIZE + SIZE / 2;
+    static final int CELL = 24, SIZE = CELL * 16, LARGE = 64, HEIGHT = SIZE + SIZE / 2 + LARGE;
+    /** Drawn a second time at {@link #LARGE} pixels, for the petals of the second menu. */
+    static final Icons[] LARGE_ICONS = {Icons.MOVEMENT, Icons.WIDGETS, Icons.SWORDS, Icons.DRDONUT, Icons.BLOSSOM};
     static final float[] advances = new float[256];
     private static boolean ready, menu;
     private static final Set<Module> world = new HashSet<>();
@@ -71,8 +73,14 @@ public final class UiAtlas {
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 17);
         g.setFont(font);
-        for (Icons icon : Icons.values()) {
-            Graphics2D tile = (Graphics2D) g.create(icon.ordinal() * CELL, 0, CELL, CELL);
+        for (int i = 0; i < Icons.values().length + LARGE_ICONS.length; i++) {
+            int large = i - Icons.values().length;
+            Icons icon = large < 0 ? Icons.values()[i] : LARGE_ICONS[large];
+            Graphics2D tile = (Graphics2D) (large < 0 ? g.create(i % 16 * CELL, i / 16 * CELL, CELL, CELL) : g.create(large * LARGE, HEIGHT - LARGE, LARGE, LARGE));
+            if (large >= 0) {
+                tile.scale((double) LARGE / CELL, (double) LARGE / CELL);
+                tile.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            }
             if (icon == Icons.DRDONUT) {
                 try (var input = UiAtlas.class.getResourceAsStream("/assets/pitufosclient/textures/gui/drdonut.png")) {
                     if (input == null) throw new IllegalStateException("Missing DrDonut icon");
@@ -92,7 +100,7 @@ public final class UiAtlas {
         }
         // Prefilter a half-size copy. Sampling the full sheet directly loses thin strokes at 1x.
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g.drawImage(sheet, 0, SIZE, SIZE / 2, HEIGHT, 0, 0, SIZE, SIZE, null);
+        g.drawImage(sheet, 0, SIZE, SIZE / 2, SIZE + SIZE / 2, 0, 0, SIZE, SIZE, null);
         g.dispose();
         NativeImage pixels = new NativeImage(SIZE, HEIGHT, false);
         for (int y = 0; y < HEIGHT; y++) {
@@ -143,6 +151,16 @@ public final class UiAtlas {
     }
 
     public static void text(GuiGraphicsExtractor c, String s, int x, int y, int color, float scale) {
+        if (MenuBatch.on(c)) {
+            float half = scale / 2, size = CELL * half, pen = 0;
+            int cell = cell(c, size);
+            for (int i = 0; i < s.length(); i++) {
+                int ch = glyph(s.charAt(i));
+                if (ch != ' ') MenuBatch.sprite(x + (Math.round(pen) - 3) * half, y - 4 * half, size, size, ch % 16 * cell, row(ch, cell), cell, color);
+                pen += advances[ch];
+            }
+            return;
+        }
         var matrix = c.pose();
         matrix.pushMatrix();
         matrix.translate(x, y);
@@ -156,12 +174,25 @@ public final class UiAtlas {
         matrix.popMatrix();
     }
 
-    static void sprite(GuiGraphicsExtractor c, int index, int x, int y, int size, int color) {
-        float pixels = size * c.pose().m00() * Minecraft.getInstance().getWindow().getGuiScale();
-        int cell = pixels < 16 ? CELL / 2 : CELL;
-        int v = index / 16 * cell + (cell == CELL ? 0 : SIZE);
-        c.blit(RenderPipelines.GUI_TEXTURED, ID, x, y, index % 16 * cell, v,
-            size, size, cell, cell, SIZE, HEIGHT, color);
+    public static void sprite(GuiGraphicsExtractor c, int index, int x, int y, int size, int color) {
+        int cell = cell(c, size), u = index % 16 * cell, v = row(index, cell);
+        if (MenuBatch.on(c)) MenuBatch.sprite(x, y, size, size, u, v, cell, color);
+        else c.blit(RenderPipelines.GUI_TEXTURED, ID, x, y, u, v, size, size, cell, cell, SIZE, HEIGHT, color);
+    }
+
+    /** Which of the two sizes of the sheet suits this many gui pixels. */
+    private static int cell(GuiGraphicsExtractor c, float size) {
+        return size * c.pose().m00() * Minecraft.getInstance().getWindow().getGuiScale() < 16 ? CELL / 2 : CELL;
+    }
+
+    private static int row(int index, int cell) { return index / 16 * cell + (cell == CELL ? 0 : SIZE); }
+
+    static void fill(GuiGraphicsExtractor c, int x1, int y1, int x2, int y2, int color) { gradient(c, x1, y1, x2, y2, color, color); }
+
+    static void gradient(GuiGraphicsExtractor c, int x1, int y1, int x2, int y2, int top, int bottom) {
+        if (MenuBatch.on(c)) MenuBatch.fill(x1, y1, x2, y2, top, bottom);
+        else if (top == bottom) c.fill(x1, y1, x2, y2, top);
+        else c.fillGradient(x1, y1, x2, y2, top, bottom);
     }
 
     static void corner(GuiGraphicsExtractor c, int x, int y, int r, boolean right, boolean bottom, int color) {

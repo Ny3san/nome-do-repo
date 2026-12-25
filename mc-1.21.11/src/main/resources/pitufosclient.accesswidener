@@ -1,0 +1,7 @@
+accessWidener v2 named
+# Camera.getFov() of 26.2
+accessible method net/minecraft/client/renderer/GameRenderer getFov (Lnet/minecraft/client/Camera;FZ)F
+# LevelLoadTracker.getPlayerCompiledSectionCallback() of 26.2
+accessible field net/minecraft/client/multiplayer/LevelLoadTracker clientState Lnet/minecraft/client/multiplayer/LevelLoadTracker$ClientState;
+accessible class net/minecraft/client/multiplayer/LevelLoadTracker$ClientState
+accessible class net/minecraft/client/multiplayer/LevelLoadTracker$WaitingForPlayerChunk

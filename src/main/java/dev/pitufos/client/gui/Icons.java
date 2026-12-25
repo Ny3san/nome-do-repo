@@ -2,14 +2,16 @@ package dev.pitufos.client.gui;
 
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
+import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.RadialGradientPaint;
 import java.awt.geom.Path2D;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-/** Icons share the first row of the menu's glyph atlas. */
-enum Icons {
+/** Icons occupy the two rows before the printable characters. */
+public enum Icons {
     COMBAT, MOVEMENT, MISC, VISUAL, DRDONUT, CONFIGS, FRIENDS,
-    SETTINGS, GEAR, SEARCH, USER_ADD, ENTER, LOGO, DISC;
+    SETTINGS, GEAR, SEARCH, USER_ADD, ENTER, LOGO, DISC, DOWN, UP, CHECK, KEYBINDS, GLOW, PETAL, WIDGETS, SWORDS, BLOSSOM;
 
     static void draw(GuiGraphicsExtractor c, Icons icon, int x, int y, int color) {
         UiAtlas.sprite(c, icon.ordinal(), x, y, 9, icon == DRDONUT ? 0xFFFFFFFF : color);
@@ -129,7 +131,84 @@ enum Icons {
                 g.fillPolygon(new int[]{12, 15, 23, 18}, new int[]{7, 1, 17, 17}, 4);
             }
             case DISC -> g.fillOval(0, 0, 24, 24);
+            case WIDGETS -> {
+                g.fillRoundRect(2, 3, 9, 9, 1, 1);
+                g.fillRoundRect(2, 14, 9, 9, 1, 1);
+                g.fillRoundRect(13, 14, 9, 9, 1, 1);
+                g.fillPolygon(new int[]{17, 23, 17, 11}, new int[]{2, 8, 14, 8}, 4);
+            }
+            case SWORDS -> {
+                sword(g);
+                // the sword in front leaves a gap in the one behind it
+                g.translate(24, 0);
+                g.scale(-1, 1);
+                g.setComposite(AlphaComposite.Clear);
+                g.setStroke(new BasicStroke(7, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+                line(g, 4, 4, 17, 17);
+                g.setComposite(AlphaComposite.SrcOver);
+                sword(g);
+            }
+            case BLOSSOM -> {
+                Path2D leaf = new Path2D.Float();
+                leaf.moveTo(12, 23.5);
+                leaf.curveTo(5.5, 23.5, 2, 19.5, 2, 13.5);
+                leaf.curveTo(8.5, 13.5, 12, 17.5, 12, 23.5);
+                for (int i = 0; i < 2; i++) {
+                    g.fill(leaf);
+                    g.translate(24, 0);
+                    g.scale(-1, 1);
+                }
+                for (int i = 0; i < 6; i++) {
+                    g.fillOval(9, 1, 6, 6);
+                    g.rotate(Math.PI / 3, 12, 8);
+                }
+                g.fillOval(7, 3, 10, 10);
+                g.setComposite(AlphaComposite.Clear);
+                g.fill(new java.awt.geom.Ellipse2D.Float(9.5f, 5.5f, 5, 5));
+            }
+            case GLOW -> {
+                // smoothstep falloff, like the fog
+                float[] at = new float[13];
+                Color[] colors = new Color[13];
+                for (int i = 0; i < 13; i++) {
+                    at[i] = i / 12f;
+                    colors[i] = new Color(1, 1, 1, (1 - at[i]) * (1 - at[i]) * (1 + 2 * at[i]));
+                }
+                g.setPaint(new RadialGradientPaint(12, 12, 12, at, colors));
+                g.fillRect(0, 0, 24, 24);
+            }
+            case PETAL -> {
+                Path2D petal = new Path2D.Float();
+                petal.moveTo(12, 22);
+                petal.curveTo(1, 16, 3, 5, 9, 2);
+                petal.lineTo(12, 6);
+                petal.lineTo(15, 2);
+                petal.curveTo(21, 5, 23, 16, 12, 22);
+                g.setPaint(new java.awt.GradientPaint(0, 2, Color.WHITE, 0, 22, new Color(255, 214, 236)));
+                g.fill(petal);
+            }
+            case KEYBINDS -> {
+                g.fillRoundRect(1, 5, 22, 14, 5, 5);
+                g.setComposite(AlphaComposite.Clear);
+                for (int i = 0; i < 4; i++) g.fillRect(4 + i * 4 + i / 2, 8, 3, 3);
+                g.fillRect(7, 13, 10, 3);
+            }
+            case DOWN, UP, CHECK -> {
+                g.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (this == CHECK) line(g, 5, 12, 10, 17, 19, 7);
+                else if (this == UP) line(g, 5, 15, 12, 8, 19, 15);
+                else line(g, 5, 9, 12, 16, 19, 9);
+            }
         }
+    }
+
+    /** Points to the upper left. */
+    private static void sword(Graphics2D g) {
+        g.fillPolygon(new int[]{1, 6, 17, 14, 2}, new int[]{1, 2, 14, 17, 6}, 5);
+        g.setStroke(new BasicStroke(3, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        line(g, 12, 21, 21, 12);
+        line(g, 16, 16, 21, 21);
+        g.fillOval(18, 18, 5, 5);
     }
 
     private static void shoulders(Graphics2D g, int x) {

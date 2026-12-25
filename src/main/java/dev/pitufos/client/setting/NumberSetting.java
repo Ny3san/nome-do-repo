@@ -28,9 +28,16 @@ public class NumberSetting extends Setting<Double> {
     public double progress() { return (value - min) / (max - min); }
     public void setProgress(double p) { set(min + (max - min) * Math.max(0, Math.min(1, p))); }
 
-    public String display() {
-        if (step >= 1 || Math.abs(value - Math.rint(value)) < 1e-9) return ((long) Math.rint(value)) + suffix;
-        return String.format(java.util.Locale.ROOT, "%.2f", value) + suffix;
+    public String digits() { return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString(); }
+
+    public String display() { return digits() + suffix; }
+
+    public boolean parse(String text) {
+        if (!text.matches("-?(?:\\d+[.,]?\\d*|[.,]\\d+)")) return false;
+        double number = Double.parseDouble(text.replace(',', '.'));
+        if (!Double.isFinite(number)) return false;
+        set(number);
+        return true;
     }
 
     @Override public JsonElement save() { return new JsonPrimitive(value); }

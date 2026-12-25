@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.pitufos.client.render.Colors;
 import dev.pitufos.client.render.Render3D;
+import dev.pitufos.client.render.ThroughWalls;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -32,7 +33,7 @@ public final class PlayerOverlay implements SubmitNodeCollector.CustomGeometryRe
         pose.mulPose(camera.rotation());
         if (walls) pose.translate(0, (projected - height) * scale / 2, 0);
         pose.scale(scale, -scale, scale);
-        Render3D.collector(ctx, through, true).submitCustomGeometry(pose,
+        ThroughWalls.collector(ctx, through, Render3D.LABELS).submitCustomGeometry(pose,
                 through ? RenderTypes.textSeeThrough(ID) : RenderTypes.text(ID), this);
         pose.popPose();
     }

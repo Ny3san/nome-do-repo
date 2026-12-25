@@ -1,103 +1,125 @@
 package dev.pitufos.client.modules.combat;
 
-import dev.pitufos.client.config.Friends;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
-import dev.pitufos.client.modules.misc.AntiBot;
 import dev.pitufos.client.setting.*;
-import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.world.phys.Vec3;
 
-/** Hits a blocking player under the crosshair with a hotbar axe, then switches back. */
+/**
+ * Hits the blocking player under the crosshair with a hotbar axe. The player aims.
+ * Based on Adin's ShieldBreaker (CC0), without its wait for the attack charge: any axe hit disables a shield.
+ */
 public final class AutoShieldBreaker extends Module {
-    private final NumberSetting chance = add(new NumberSetting("Chance", 100, 0, 100, 5).suffix("%")
-        .desc("Chance to react each time a shield goes up."));
-    private final NumberSetting hitDelay = add(new NumberSetting("Hit Delay", 1, 0, 10, 1).suffix(" ticks")
-        .desc("Wait between swapping to the axe and hitting."));
-    private final NumberSetting cooldown = add(new NumberSetting("Break Cooldown", 10, 0, 100, 1).suffix(" ticks")
-        .desc("Wait between two shield breaks."));
-    private final BoolSetting stun = add(new BoolSetting("Stun", true).desc("Hit a second time right after breaking."));
-    private final BoolSetting swapBack = add(new BoolSetting("Swap Back", true).desc("Return to the previous slot."));
+    private static AutoShieldBreaker instance;
+    private static final String AUTOMATIC = "Automatic", ON_ATTACK = "On Attack";
 
-    private Player target;
-    private int previousSlot = -1;
-    private int wait;
-    private int rest;
-    private boolean handled; // one roll/hit per shield raise
+    private final ModeSetting mode = add(new ModeSetting("Mode", AUTOMATIC, AUTOMATIC, ON_ATTACK)
+        .desc("Automatic: breaks by itself. On Attack: only when you, Triggerbot or SilentAura hit a blocking player."));
+    private final RangeSetting delay = add(new RangeSetting("Delay", 0, 0, 0, 500).suffix(" ms")
+        .desc("Random time the axe stays in hand before swapping back."));
+    private final RangeSetting breakCooldown = add(new RangeSetting("Break Cooldown", 450, 500, 0, 3000).suffix(" ms")
+        .desc("Random wait between attempts."));
+    private final BoolSetting facing = add(new BoolSetting("Facing", true)
+        .desc("Only hits shields turned towards you. Off: any raised shield."));
+    private final BoolSetting swapBack = add(new BoolSetting("Swap Back", true)
+        .desc("Returns to the previous item after the hit."));
+    private final BoolSetting stun = add(new BoolSetting("Stun", false)
+        .desc("Swaps back and hits again in the next tick."));
+
+    private final SlotSwap swap = new SlotSwap();
+    /** Gets the second hit in the next tick. */
+    private Player stunned;
+    private int tickCounter, backAt, restUntil;
 
     public AutoShieldBreaker() {
-        super("AutoShieldBreaker", "Breaks an enemy's shield with a hotbar axe.", Category.COMBAT, "Weapons");
-        bind = GLFW.GLFW_KEY_K;
+        super("AutoShieldBreaker", "Breaks the shield of the player you aim at with an axe.", Category.COMBAT, "UHC");
+        instance = this;
     }
 
-    @Override public void onDisable() {
-        restore();
-        target = null;
-        handled = false;
-        rest = 0;
+    @Override
+    public void onDisable() {
+        stunned = null;
+        if (mc.player != null) putBack(mc.player); else swap.forget();
     }
 
-    @Override public void onTick() {
+    @Override
+    public void onPreTick() {
+        tickCounter++;
         LocalPlayer p = mc.player;
-        if (p == null || mc.level == null || mc.gameMode == null) {
-            previousSlot = -1;
-            target = null;
+        if (p == null || mc.level == null) {
+            stunned = null;
+            swap.forget();
             return;
         }
-        if (rest > 0) rest--;
-        Player aimed = blockingTarget(p);
-        if (aimed == null) handled = false;
-
-        if (target == null) {
-            restore(); // one tick after the hit, or after an aborted swap
-            if (aimed == null || handled || rest > 0) return;
-            handled = true;
-            if (ThreadLocalRandom.current().nextInt(100) >= chance.intValue()) return;
-            if (!p.getMainHandItem().is(ItemTags.AXES)) {
-                int slot = findAxe(p);
-                if (slot == -1) return;
-                previousSlot = p.getInventory().getSelectedSlot();
-                p.getInventory().setSelectedSlot(slot);
-            }
-            target = aimed;
-            wait = hitDelay.intValue();
-        }
-
-        // shield lowered, aim moved away or the player scrolled off the axe: give up
-        if (aimed != target || !p.getMainHandItem().is(ItemTags.AXES)) {
-            target = null;
+        Player again = stunned;
+        stunned = null;
+        if (again != null) {
+            putBack(p);
+            if (AnchorMacro.canAct(p) && crosshairPlayer(p) == again) hit(p, again);
             return;
         }
-        if (wait-- > 0) return;
-        int hits = stun.on() ? 2 : 1;
-        for (int i = 0; i < hits; i++) {
-            mc.gameMode.attack(p, target);
-            p.swing(InteractionHand.MAIN_HAND);
+        if (swap.pending()) {
+            if (tickCounter >= backAt) putBack(p);
+            return;
         }
-        target = null;
-        rest = cooldown.intValue();
+        strike(p, mode.is(ON_ATTACK));
     }
 
-    private Player blockingTarget(LocalPlayer self) {
-        if (mc.gui.screen() != null) return null;
-        if (!(mc.hitResult instanceof EntityHitResult hit) || !(hit.getEntity() instanceof Player other)) return null;
-        if (!other.isAlive() || !other.isBlocking() || self.isAlliedTo(other)) return null;
-        if (Friends.has(other.getGameProfile().name()) || AntiBot.isBot(other)) return null;
-        return other;
+    /** For the modules that hit by themselves: their hit counts as the click of On Attack. True when the axe took it. */
+    static boolean breakFor(LocalPlayer p) {
+        return instance.isEnabled() && instance.mode.is(ON_ATTACK) && !instance.swap.pending() && instance.strike(p, false);
     }
 
-    private void restore() {
-        if (previousSlot != -1 && swapBack.on() && mc.player != null) mc.player.getInventory().setSelectedSlot(previousSlot);
-        previousSlot = -1;
+    private boolean strike(LocalPlayer p, boolean needsClick) {
+        if (tickCounter < restUntil || !AnchorMacro.canAct(p) || mc.options.keyUse.isDown()) return false;
+
+        Player target = crosshairPlayer(p);
+        if (target == null || !target.isBlocking() || facing.on() && !faces(target.getYHeadRot(), p.position().subtract(target.position()))) return false;
+        int axe = findAxe(p);
+        if (axe == AnchorMacro.NO_SLOT) return false;
+        // Last check: a click taken here must become the axe hit.
+        if (needsClick && !mc.options.keyAttack.consumeClick()) return false;
+        swap.to(p, axe);
+        hit(p, target);
+        backAt = tickCounter + CombatRules.ticks(delay);
+        restUntil = tickCounter + Math.max(1, CombatRules.ticks(breakCooldown)); // one hit per tick
+        if (stun.on()) stunned = target;
+        return true;
     }
 
-    private int findAxe(LocalPlayer p) {
+    private void putBack(LocalPlayer p) {
+        if (swapBack.on()) swap.back(p); else swap.forget();
+    }
+
+    static void hit(LocalPlayer p, Player target) {
+        while (mc.options.keyAttack.consumeClick()) {} // one hit per tick
+        mc.gameMode.attack(p, target);
+        p.swing(InteractionHand.MAIN_HAND);
+    }
+
+    static int findAxe(LocalPlayer p) {
+        if (p.getMainHandItem().is(ItemTags.AXES)) return p.getInventory().getSelectedSlot();
         for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(ItemTags.AXES)) return i;
-        return -1;
+        return AnchorMacro.NO_SLOT;
+    }
+
+    static Player crosshairPlayer(LocalPlayer p) {
+        CombatRules.pick();
+        return mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Player other && CombatRules.enemy(p, other) ? other : null;
+    }
+
+    /** {@code target} blocks hits from where the player stands. */
+    static boolean shielded(LocalPlayer p, Player target) {
+        return target.isBlocking() && faces(target.getYHeadRot(), p.position().subtract(target.position()));
+    }
+
+    /** A shield covers the half circle in front of the head. */
+    static boolean faces(float headYaw, Vec3 toAttacker) {
+        return Vec3.directionFromRotation(0, headYaw).dot(toAttacker) >= 0;
     }
 }

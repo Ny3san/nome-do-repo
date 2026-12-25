@@ -4,4 +4,4 @@ run/
 .idea/
 *.iml
 .vscode/
-backup-1.21.11/
+backup-*/

@@ -1,8 +1,10 @@
 package dev.pitufos.client.modules.combat;
 
+import dev.pitufos.client.config.Friends;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.modules.misc.AntiBot;
+import dev.pitufos.client.rotation.Rotations;
 import dev.pitufos.client.setting.*;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -13,38 +15,94 @@ import net.minecraft.world.item.Items;
  * smash attack is ready. Optionally switches back after landing.
  */
 public class AutoMace extends Module {
+    private static final String OFF = "Off", CROSSHAIR = "Crosshair", SILENT = "Silent Aim";
+    /** Longest immunity after a hit; a second smash in it would be wasted. */
+    private static final int REST_TICKS = 10;
+
+    private final HeaderSetting hTrigger = add(new HeaderSetting("Trigger"));
     private final NumberSetting minHeight = add(new NumberSetting("Min Fall Height", 5.0, 1.5, 60.0, 0.5).suffix(" blocks")
         .desc("Fall distance required before the mace is pulled out."));
     private final NumberSetting range = add(new NumberSetting("Player Range", 5.0, 2.0, 12.0, 0.5).suffix(" blocks")
         .desc("A player must be at least this close."));
     private final BoolSetting onlyBelow = add(new BoolSetting("Only Below", false).desc("Only trigger when the player is below you."));
+    private final HeaderSetting hHit = add(new HeaderSetting("Hit"));
+    private final ModeSetting autoHit = add(new ModeSetting("Auto Hit", OFF, OFF, CROSSHAIR, SILENT)
+        .desc("Smashes once you fell far enough. Crosshair: the player you aim at. Silent Aim: turns to the closest one in Player Range."));
+    private final HeaderSetting hIgnore = add(new HeaderSetting("Ignore"));
     private final BoolSetting ignoreTeam = add(new BoolSetting("Ignore Teammates", true));
     private final BoolSetting ignoreCreative = add(new BoolSetting("Ignore Creative", true));
-    private final BoolSetting switchBack = add(new BoolSetting("Switch Back", true).desc("Return to the previous slot after landing."));
-    private final NumberSetting backDelay = add(new NumberSetting("Switch Back Delay", 5, 0, 40, 1).suffix(" ticks"));
     private final BoolSetting notElytra = add(new BoolSetting("Ignore While Gliding", true));
+    private final HeaderSetting hAfterLanding = add(new HeaderSetting("After Landing"));
+    private final BoolSetting switchBack = add(new BoolSetting("Switch Back", true).desc("Return to the previous slot after landing."));
+    private final RangeSetting backDelay = add(CombatRules.ms("Switch Back Delay", 250, 2000));
+
+    /** {@code MaceItem.canSmashAttack}: at or below this fall a mace hits like any weapon. */
+    private static final double SMASH_FALL = 1.5;
 
     private int previousSlot = -1;
-    private int landedTicks;
+    private int landedTicks, waitTicks, rest;
+    private final SlotSwap swap = new SlotSwap();
+    private boolean aimed;
 
     public AutoMace() {
-        super("AutoMace", "Pulls up a mace from your hotbar when falling next to a player.", Category.COMBAT, "Weapons");
+        super("AutoMace", "Pulls up a mace from your hotbar when falling next to a player.", Category.COMBAT, "Spear x Mace");
         backDelay.visibleWhen(switchBack::on);
     }
 
-    @Override public void onDisable() { previousSlot = -1; landedTicks = 0; }
+    @Override public void onDisable() {
+        previousSlot = -1;
+        landedTicks = rest = 0;
+        if (mc.player != null) swap.back(mc.player); else swap.forget();
+        stopAiming();
+    }
+
+    @Override public void onPreTick() {
+        LocalPlayer p = mc.player;
+        if (rest > 0) rest--;
+        if (p == null || mc.level == null) {
+            swap.forget();
+            return;
+        }
+        swap.back(p);
+        if (autoHit.is(OFF) || rest > 0 || !AnchorMacro.canAct(p) || p.onGround() || p.fallDistance < minHeight.dbl()
+                || AnchorMacro.findInHotbar(p, Items.MACE) == AnchorMacro.NO_SLOT) {
+            stopAiming();
+            return;
+        }
+        if (autoHit.is(SILENT)) {
+            Player target = closest(p);
+            if (target == null) {
+                stopAiming();
+                return;
+            }
+            aimed = true;
+            if (!SilentAura.lock(p, target, 180)) return;
+        }
+        if (smash(p, swap, p.fallDistance)) {
+            rest = REST_TICKS;
+            stopAiming();
+        }
+    }
+
+    private void stopAiming() {
+        if (aimed) Rotations.clear();
+        aimed = false;
+    }
 
     @Override public void onTick() {
         LocalPlayer p = mc.player;
-        if (p == null || mc.level == null) return;
+        if (p == null || mc.level == null || p.isUsingItem() || Combo.busy()) return; // a swap would end a spear charge
 
         if (previousSlot != -1 && p.onGround()) {
             // landed: give the smash a moment, then restore the old slot
-            if (landedTicks++ >= backDelay.intValue() && switchBack.on()) {
+            // Without the mace in hand, the player already picked another slot.
+            if (switchBack.on() && p.getMainHandItem().is(Items.MACE)) {
+                if (landedTicks == 0) waitTicks = CombatRules.ticks(backDelay);
+                if (landedTicks++ < waitTicks) return;
                 p.getInventory().setSelectedSlot(previousSlot);
                 previousSlot = -1;
                 landedTicks = 0;
-            } else if (!switchBack.on()) {
+            } else {
                 previousSlot = -1;
                 landedTicks = 0;
             }
@@ -56,7 +114,7 @@ public class AutoMace extends Module {
         if (notElytra.on() && p.isFallFlying()) return;
         if (p.fallDistance < minHeight.dbl()) return;
         if (p.getInventory().getSelectedSlot() >= 0 && p.getMainHandItem().is(Items.MACE)) return;
-        if (!hasTarget(p)) return;
+        if (closest(p) == null) return;
 
         int slot = findMace(p);
         if (slot == -1) return;
@@ -64,16 +122,33 @@ public class AutoMace extends Module {
         p.getInventory().setSelectedSlot(slot);
     }
 
-    private boolean hasTarget(LocalPlayer self) {
+    private Player closest(LocalPlayer self) {
         double r2 = range.dbl() * range.dbl();
+        Player best = null;
         for (Player other : mc.level.players()) {
-            if (other == self || !other.isAlive() || other.isSpectator()) continue;
+            if (other == self || !other.isAlive() || other.isSpectator() || Friends.has(other)) continue;
             if (ignoreCreative.on() && other.isCreative()) continue;
             if (ignoreTeam.on() && self.isAlliedTo(other)) continue;
             if (onlyBelow.on() && other.getY() >= self.getY()) continue;
-            if (self.distanceToSqr(other) <= r2 && !AntiBot.isBot(other)) return true;
+            double d2 = self.distanceToSqr(other);
+            if (d2 > r2 || AntiBot.isBot(other)) continue;
+            r2 = d2;
+            best = other;
         }
-        return false;
+        return best;
+    }
+
+    static boolean canSmash(LocalPlayer p) { return p.fallDistance > SMASH_FALL && !p.isFallFlying(); }
+
+    /** Smashes the enemy under the crosshair with a hotbar mace; false while there is none or {@code fallen} is too little. */
+    static boolean smash(LocalPlayer p, SlotSwap swap, double fallen) {
+        int mace = AnchorMacro.findInHotbar(p, Items.MACE);
+        if (mace == AnchorMacro.NO_SLOT || fallen <= SMASH_FALL || p.isFallFlying()) return false;
+        Player target = AutoShieldBreaker.crosshairPlayer(p);
+        if (target == null) return false;
+        swap.to(p, mace);
+        AutoShieldBreaker.hit(p, target);
+        return true;
     }
 
     private int findMace(LocalPlayer p) {

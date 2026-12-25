@@ -4,6 +4,7 @@ import dev.pitufos.client.mixin.ContainerScreenAccessor;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.setting.BoolSetting;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.world.entity.player.Inventory;
@@ -15,14 +16,20 @@ public final class OverTotem extends Module {
         .desc("Use the empty main hand when the offhand is taken. Off: offhand only."));
 
     public OverTotem() {
-        super("Over Totem", "Hover a totem to equip it in the offhand, or optionally in an empty main hand.", Category.COMBAT, "Defense");
+        super("Over Totem", "Hover a totem to equip it in the offhand, or optionally in an empty main hand.", Category.COMBAT, "Crystal");
+        // Every frame, right after vanilla updates the hovered slot: a tick would add up to 50 ms.
+        ScreenEvents.AFTER_INIT.register((client, opened, width, height) -> {
+            if (opened instanceof AbstractContainerScreen<?> screen && !(opened instanceof CreativeModeInventoryScreen)) {
+                ScreenEvents.afterExtract(opened).register((s, graphics, mouseX, mouseY, delta) -> {
+                    if (isEnabled()) equipHovered(screen);
+                });
+            }
+        });
     }
 
-    @Override public void onTick() {
+    private void equipHovered(AbstractContainerScreen<?> screen) {
         var player = mc.player;
         if (player == null || mc.gameMode == null || !player.isAlive() || player.isSpectator()) return;
-        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)
-                || screen instanceof CreativeModeInventoryScreen) return;
         var menu = screen.getMenu();
         if (menu != player.containerMenu || !menu.getCarried().isEmpty()) return;
         var access = (ContainerScreenAccessor) screen;

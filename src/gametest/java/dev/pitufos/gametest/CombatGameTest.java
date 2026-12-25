@@ -1,0 +1,1305 @@
+package dev.pitufos.gametest;
+
+import dev.pitufos.client.PitufosClient;
+import dev.pitufos.client.config.ConfigManager;
+import dev.pitufos.client.config.Friends;
+import dev.pitufos.client.config.Profiles;
+import dev.pitufos.client.gui.ClickGuiScreen;
+import dev.pitufos.client.module.Module;
+import dev.pitufos.client.setting.BoolSetting;
+import dev.pitufos.client.setting.ModeSetting;
+import dev.pitufos.client.setting.NumberSetting;
+import dev.pitufos.client.setting.RangeSetting;
+import dev.pitufos.client.setting.Setting;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.function.Consumer;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import org.lwjgl.glfw.GLFW;
+
+/** Plays every combat technique against {@link Opponent} and checks what the server saw. Lines with RESULT are measurements. */
+public final class CombatGameTest implements FabricClientGameTest {
+    private static final int FLOOR = -60;
+    private static final Vec3 START = new Vec3(0.5, FLOOR, 0.5);
+
+    private final List<String> failures = new ArrayList<>();
+    private final List<Integer> cartsLoaded = new ArrayList<>(), cartsGone = new ArrayList<>();
+    private ClientGameTestContext context;
+    private TestServerContext server;
+    private Opponent opponent;
+
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        this.context = context;
+        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> { if (entity instanceof MinecartTNT) cartsLoaded.add(level.getServer().getTickCount()); });
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> { if (entity instanceof MinecartTNT) cartsGone.add(level.getServer().getTickCount()); });
+        try (TestSingleplayerContext world = context.worldBuilder().create()) {
+            server = world.getServer();
+            context.waitTicks(40);
+            opponent = server.computeOnServer(s -> Opponent.join(s, "Opponent"));
+            context.waitTicks(70); // players take no damage before their client has loaded
+            String only = System.getenv().getOrDefault("PITUFOS_ONLY", "");
+            run(only, "WTap", this::wTap);
+            run(only, "STap", this::sTap);
+            run(only, "JumpReset", this::jumpReset);
+            run(only, "KbDisplacement", this::kbDisplacement);
+            run(only, "AutoCobweb", this::autoCobweb);
+            run(only, "InstaCart", this::instaCart);
+            run(only, "PearlAir", this::pearlAir);
+            run(only, "SafeAnchor", this::safeAnchor);
+            run(only, "DTap", this::dTap);
+            run(only, "LungeSwap", this::lungeSwap);
+            run(only, "PearlGrappling", this::pearlGrappling);
+            run(only, "Triggerbot", this::triggerbot);
+            run(only, "SilentAura", this::silentAura);
+            run(only, "HitSelect", this::hitSelect);
+            run(only, "HitSwap", this::hitSwap);
+            run(only, "AutoMace", this::autoMace);
+            run(only, "CrystalAura", this::crystalAura);
+            run(only, "Friends", this::friends);
+            run(only, "Profiles", this::profiles);
+            run(only, "Visuals", this::visuals);
+            run(only, "Interruptions", this::interruptions);
+            run(only, "Menu", this::menu);
+            run(only, "MenuV2", this::menuV2);
+        }
+        if (!failures.isEmpty()) throw new AssertionError(failures.size() + " failed:\n" + String.join("\n", failures));
+        System.out.println("RESULT all passed");
+    }
+
+    private void run(String only, String name, Runnable test) {
+        if (!only.isEmpty() && !List.of(only.split(",")).contains(name)) return;
+        try {
+            test.run();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            expect(false, name + " threw " + t);
+        }
+    }
+
+    // ---- scenarios
+
+    /** Runs at the opponent, hits, and hits again 12 ticks later. Returns how many hits had the sprint knockback. */
+    private long sprintHits(String module, StringBuilder keys) {
+        reset(START.add(0, 0, -5), 0, 0);
+        opponentAt(0.5, FLOOR, 2.5);
+        if (module != null) module(module).setEnabled(true);
+        context.getInput().holdKey(o -> o.keyUp);
+        context.getInput().holdKey(o -> o.keySprint);
+        approach();
+        for (int hit = 0; hit < 2; hit++) {
+            aim(new Vec3(0.5, FLOOR + 1.2, 2.5));
+            context.getInput().holdKey(o -> o.keyAttack); // pressKey takes a tick of its own
+            for (int i = 0; i < 12; i++) {
+                context.waitTick();
+                if (i == 0) context.getInput().releaseKey(o -> o.keyAttack);
+                keys.append(this.<String>client(mc -> (mc.player.input.keyPresses.forward() ? "W" : "-") + (mc.player.input.keyPresses.backward() ? "S" : "-")
+                    + (mc.player.isSprinting() ? "s " : "- ")));
+            }
+            keys.append("| ");
+        }
+        return server.computeOnServer(s -> opponent.pushes.stream().filter(p -> Math.abs(p.length() - 0.5) < 0.01).count());
+    }
+
+    private void wTap() {
+        StringBuilder off = new StringBuilder(), on = new StringBuilder();
+        long without = sprintHits(null, off), with = sprintHits("WTap", on);
+        result("WTap off: sprint hits " + without + " of 2, keys " + off);
+        result("WTap on:  sprint hits " + with + " of 2, keys " + on);
+        expect(with == 2, "WTap: the second hit was no sprint hit");
+        expect(on.toString().startsWith("---") && on.toString().startsWith("W-", 4), "WTap: forward not released for exactly one tick: " + on);
+    }
+
+    private void sTap() {
+        StringBuilder off = new StringBuilder(), on = new StringBuilder();
+        sprintHits(null, off);
+        double without = client(mc -> mc.player.getZ());
+        sprintHits("STap", on);
+        result("STap on: keys " + on + " final z on " + client(mc -> mc.player.getZ()) + " off " + without);
+        expect(on.toString().startsWith("-S") && on.toString().startsWith("-S", 4) && on.toString().startsWith("W-", 8), "STap: back not pressed for exactly two ticks: " + on);
+    }
+
+    private void jumpReset() {
+        double[][] moved = new double[2][5];
+        for (int running = 0; running < 2; running++) for (int delay = -1; delay < 4; delay++) {
+            reset(START.add(0, 0, -6), 0, 0);
+            opponentAt(0.5, FLOOR, 8.5);
+            if (delay >= 0) {
+                set("JumpReset", "Delay", delay * 50);
+                module("JumpReset").setEnabled(true);
+            }
+            if (running == 1) {
+                context.getInput().holdKey(o -> o.keyUp);
+                context.getInput().holdKey(o -> o.keySprint);
+            }
+            context.waitTicks(10);
+            double from = client(mc -> mc.player.getZ()), back = from, top = FLOOR;
+            onServer(me -> opponent.attack(me));
+            for (int i = 0; i < 14; i++) {
+                context.waitTick();
+                back = Math.min(back, client(mc -> mc.player.getZ()));
+                top = Math.max(top, client(mc -> mc.player.getY()));
+            }
+            double end = client(mc -> mc.player.getZ());
+            moved[running][delay + 1] = end - from;
+            result(String.format("JumpReset %s, %s: pushed back %.2f, after 14 ticks at %+.2f, height %.2f", running == 1 ? "sprinting" : "standing",
+                delay < 0 ? "off" : "delay " + delay * 50 + " ms", from - back, end - from, top - FLOOR));
+        }
+        expect(moved[1][1] > moved[1][0] + 0.2, "JumpReset: delay 0 did not reduce the knockback while sprinting");
+    }
+
+    private void kbDisplacement() {
+        for (String side : new String[] {null, "Right", "Left", "Pull"}) {
+            reset(START.add(0, 0, -5), 0, 0);
+            opponentAt(0.5, FLOOR, 2.5);
+            if (side != null) {
+                set("KbDisplacement", "Side", side.equals("Pull") ? "Right" : side);
+                if (side.equals("Pull")) set("KbDisplacement", "Angle", 150);
+                module("KbDisplacement").setEnabled(true);
+            }
+            context.getInput().holdKey(o -> o.keyUp);
+            context.getInput().holdKey(o -> o.keySprint);
+            approach();
+            context.getInput().pressKey(o -> o.keyAttack);
+            context.waitTicks(4);
+            List<Vec3> pushes = server.computeOnServer(s -> List.copyOf(opponent.pushes));
+            double yaw = pushes.stream().filter(p -> Math.abs(p.length() - 0.5) < 0.01).mapToDouble(p -> Math.toDegrees(Math.atan2(-p.x, p.z))).findFirst().orElse(Double.NaN);
+            result("KbDisplacement " + side + ": sprint knockback yaw " + yaw + ", all " + pushes);
+            double wanted = side == null ? 0 : side.equals("Pull") ? 150 : side.equals("Right") ? 45 : -45;
+            expect(Math.abs(yaw - wanted) < 3, "KbDisplacement " + side + ": sprint knockback went to yaw " + yaw);
+        }
+    }
+
+    private void autoCobweb() {
+        for (double height : new double[] {0, 0.6, 1, 1.25}) {
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            give(3, Items.COBWEB);
+            opponentAt(0.5, FLOOR + height, 3.5);
+            aim(new Vec3(0.5, FLOOR + height + 1, 3.5));
+            bind("AutoCobweb");
+            context.waitTicks(4);
+            result("AutoCobweb, opponent " + height + " above the ground: web " + isWeb(0, FLOOR, 3) + ", slot " + slot());
+            expect(isWeb(0, FLOOR, 3), "AutoCobweb: no web, height " + height);
+            expect(slot() == 0, "AutoCobweb: slot not restored");
+        }
+        // Runs past: the web has to be where the opponent is by then.
+        for (int ticks = 6; ticks <= 9; ticks++) { // the server sends a position every second tick
+            reset(START, 0, 0);
+            give(3, Items.COBWEB);
+            opponentAt(-2, FLOOR, 3.5);
+            server.runOnServer(s -> opponent.walk = new Vec3(0.28, 0, 0));
+            context.waitTicks(ticks);
+            aim(shown());
+            bind("AutoCobweb");
+            boolean caught = false;
+            for (int i = 0; i < 6; i++) {
+                context.waitTick();
+                caught |= server.computeOnServer(s -> s.overworld().getBlockStates(opponent.getBoundingBox()).anyMatch(b -> b.is(Blocks.COBWEB)));
+            }
+            String webs = server.computeOnServer(s -> net.minecraft.core.BlockPos.betweenClosedStream(-6, -61, -1, 8, -58, 7)
+                .filter(at -> s.overworld().getBlockState(at).is(Blocks.COBWEB)).map(at -> at.toShortString()).toList() + ", opponent at " + opponent.position());
+            result("AutoCobweb, running opponent for " + ticks + " ticks, caught " + caught + ", webs " + webs + ", latency "
+                + client(mc -> mc.player.connection.getPlayerInfo(mc.player.getUUID()).getLatency()) + ", shown at " + shown());
+            expect(caught, "AutoCobweb: missed a running opponent");
+        }
+
+        reset(START, 0, 0);
+        give(3, Items.COBWEB);
+        opponentAt(0.5, FLOOR, 12.5);
+        bind("AutoCobweb");
+        context.waitTicks(4);
+        expect(server.computeOnServer(s -> me(s).getInventory().getItem(3).getCount()) == 1 && slot() == 0, "AutoCobweb: acted out of range");
+    }
+
+    private void instaCart() {
+        // draw, pitch
+        int[][] flat = {{5, 25}, {8, 20}, {12, 15}, {20, 10}}, down = {{5, 60}, {8, 60}, {10, 65}}, up = {{6, 5}, {8, 5}, {10, 5}};
+        cart("flat", flat, START, () -> opponentAt(0.5, FLOOR, 4.5));
+        cart("downhill", down, START.add(0, 2, 0), () -> {
+            server.runCommand("fill -2 -60 -2 2 -59 0 stone");
+            opponentAt(0.5, FLOOR, 4.5);
+        });
+        cart("uphill", up, START, () -> {
+            server.runCommand("fill -2 -60 2 2 -60 8 stone"); // one step up, then another
+            server.runCommand("fill -2 -59 5 2 -59 8 stone");
+            opponentAt(0.5, FLOOR + 2, 5.5);
+        });
+        // Aimed at the player, not at a spot for the cart: the module has to turn the shot.
+        int[][] below = {{5, 32}, {10, 27}}, above = {{5, -5}, {10, -15}};
+        cart("two blocks above", below, START.add(0, 2, 0), () -> {
+            server.runCommand("fill -2 -60 -2 2 -59 0 stone");
+            opponentAt(0.5, FLOOR, 5.5);
+        });
+        cart("two blocks below", above, START, () -> {
+            server.runCommand("fill -2 -60 4 2 -59 9 stone");
+            opponentAt(0.5, FLOOR + 2, 5.5);
+        });
+    }
+
+    private void cart(String terrain, int[][] shots, Vec3 at, Runnable build) {
+        int exploded = 0;
+        for (int[] shot : shots) {
+            reset(START, 0, 0);
+            build.run();
+            teleport(at, 0, shot[1]);
+            give(0, enchanted(Items.BOW, Enchantments.FLAME, 1));
+            give(1, Items.RAIL);
+            give(2, Items.TNT_MINECART);
+            give(9, Items.ARROW);
+            module("InstaCart").setEnabled(true);
+            context.waitTicks(5);
+            server.runOnServer(s -> { cartsLoaded.clear(); cartsGone.clear(); });
+            context.getInput().holdKeyFor(o -> o.keyUse, shot[0]);
+            context.waitTicks(15);
+            boolean blast = server.computeOnServer(s -> opponent.hits.stream().anyMatch(h -> h.source().contains("explosion")));
+            String carts = server.computeOnServer(s -> cartsLoaded + " -> " + cartsGone);
+            result("InstaCart " + terrain + ", draw " + shot[0] + ", pitch " + shot[1] + ": cart ticks " + carts + ", opponent hit by explosion " + blast
+                + ", slot " + slot());
+            if (blast) exploded++;
+            expect(slot() == 0, "InstaCart: slot not restored");
+        }
+        expect(exploded > 0, "InstaCart " + terrain + ": no cart exploded");
+    }
+
+    private void dTap() {
+        reset(START, 0, 90);
+        give(0, Items.NETHERITE_SPEAR);
+        give(1, Items.MACE);
+        opponentAt(0.5, FLOOR, 0.5);
+        module("DTap").setEnabled(true);
+        teleport(START.add(0, 16, 0), 0, 90);
+        context.getInput().holdKey(o -> o.keyUse);
+        context.waitTicks(45);
+        List<Opponent.Hit> hits = server.computeOnServer(s -> List.copyOf(opponent.hits));
+        result("DTap: " + hits + ", slot " + slot());
+        expect(hits.stream().anyMatch(h -> h.weapon().endsWith("spear")), "DTap: the spear did not hit");
+        expect(hits.stream().anyMatch(h -> h.weapon().endsWith("mace") && h.hurt()), "DTap: no mace hit");
+        expect(slot() == 0, "DTap: slot not restored");
+    }
+
+    private void lungeSwap() {
+        // A charged sword: at once. Then the key is hammered, and the slot still goes back to the sword.
+        reset(START, 0, 0);
+        opponentAt(10.5, FLOOR, 0.5);
+        give(0, Items.NETHERITE_SWORD);
+        give(1, enchanted(Items.NETHERITE_SPEAR, Enchantments.LUNGE, 3));
+        context.waitTicks(30);
+        int first = -1, lunges = 0;
+        double speed = 0;
+        for (int i = 1; i <= 72; i++) {
+            if (i % 3 == 1 && i <= 60) bind("LungeSwap");
+            onServer(me -> me.getFoodData().setFoodLevel(20)); // a lunge costs its level in food
+            context.waitTick();
+            double now = client(mc -> mc.player.getDeltaMovement().z);
+            if (now > speed + 0.2) {
+                lunges++;
+                if (first < 0) first = i;
+            }
+            speed = now;
+        }
+        result("LungeSwap, hammered for 60 ticks: first after " + first + " ticks, " + lunges + " lunges, slot " + slot());
+        expect(first <= 3 && lunges >= 7 && slot() == 0, "LungeSwap: first after " + first + " ticks, " + lunges + " lunges");
+
+        for (int lungeDelay : new int[] {-1, 0, 200, 800}) { // -1: without Fast Charge
+            reset(START, 0, 0);
+            opponentAt(10.5, FLOOR, 0.5);
+            give(0, Items.NETHERITE_AXE);
+            give(1, enchanted(Items.NETHERITE_SPEAR, Enchantments.LUNGE, 3));
+            give(2, Items.STICK);
+            context.waitTicks(30);
+            set("LungeSwap", "Fast Charge", lungeDelay >= 0);
+            set("LungeSwap", "Lunge Delay", Math.max(0, lungeDelay));
+            aim(START.add(0, 1.62, 5));
+            context.getInput().pressKey(o -> o.keyAttack); // an axe swing, so the charge starts over
+            context.waitTick();
+            bind("LungeSwap");
+            int at = -1;
+            for (int i = 1; i <= 40 && at < 0; i++) {
+                context.waitTick();
+                if (client(mc -> mc.player.getDeltaMovement().z > 0.3)) at = i;
+            }
+            context.waitTicks(3);
+            result("LungeSwap, delay " + lungeDelay + ": lunge after " + at + " ticks, moved " + client(mc -> mc.player.getZ() - START.z) + ", slot " + slot());
+            expect(at > 0, "LungeSwap: no lunge, delay " + lungeDelay);
+            expect(slot() == 0, "LungeSwap: slot not restored");
+            if (lungeDelay == 800) expect(at >= 16 && at <= 19, "LungeSwap: 800 ms took " + at + " ticks");
+        }
+    }
+
+    private void pearlGrappling() {
+        pearlFov();
+        for (double height : new double[] {0, 0.01, 6, 12, 12.01}) { // 0.01 walks sideways, 6 stands on a pole too thin to land on, 12 falls, on even and odd ticks
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            give(1, Items.ENDER_PEARL);
+            give(2, Items.MACE);
+            if (height == 6) server.runCommand("setblock 0 -55 12 end_rod");
+            opponentAt(0.5, FLOOR + height, 12.5);
+            server.runOnServer(s -> {
+                opponent.setNoGravity(false);
+                if (height == 0.01) opponent.walk = new Vec3(0.2, 0, 0);
+            });
+            set("PearlGrappling", "Mace Hit", true);
+            context.waitTicks(height == 12.01 ? 9 : 8);
+            aim(shown());
+            bind("PearlGrappling");
+            String arrival = "none";
+            for (int i = 1; i <= 50; i++) {
+                Vec3 was = client(mc -> mc.player.position());
+                context.waitTick();
+                Vec3 now = client(mc -> mc.player.position());
+                if (arrival.equals("none") && now.distanceTo(was) > 3) arrival = "tick " + i + ", relative to the opponent " + now.subtract(server.computeOnServer(s -> opponent.position()));
+                aim(shown());
+            }
+            List<Opponent.Hit> hits = server.computeOnServer(s -> List.copyOf(opponent.hits));
+            result("PearlGrappling, opponent " + height + " above the ground: arrival " + arrival + ", hits " + hits + ", slot " + slot());
+            expect(!arrival.equals("none"), "PearlGrappling: no teleport, height " + height);
+            expect(hits.stream().anyMatch(h -> h.source().equals("thrown")), "PearlGrappling: the pearl missed the opponent, height " + height);
+            if (height == 6) expect(hits.stream().anyMatch(h -> h.source().equals("mace_smash") && h.hurt()), "PearlGrappling: no smash after the arrival");
+            expect(slot() == 0, "PearlGrappling: slot not restored");
+        }
+    }
+
+    /** Many throws at a player who was launched and flies around above, some of them while running. The same throws every time. */
+    private void pearlAir() {
+        reset(START, 0, 0);
+        set("PearlGrappling", "FOV", 180);
+        Random random = new Random(7);
+        int[] hit = new int[3], thrown = new int[3];
+        for (int i = 0; i < 18; i++) {
+            int kind = i % 3; // 0 flies freely, 1 also holds a movement key, 2 and the shooter runs
+            double side = random.nextDouble(-6, 6), ahead = random.nextDouble(5, 13), up = random.nextDouble(0, 6);
+            Vec3 launch = new Vec3(random.nextDouble(-0.5, 0.5), random.nextDouble(0.5, 1.4), random.nextDouble(-0.5, 0.5));
+            double keys = random.nextDouble(Math.TAU);
+            int wait = random.nextInt(7, 14); // right after a launch the client cannot know the way yet
+            teleport(START, 0, 0);
+            server.runOnServer(s -> {
+                me(s).getInventory().setItem(1, new ItemStack(Items.ENDER_PEARL, 8));
+                me(s).getCooldowns().removeCooldown(me(s).getCooldowns().getCooldownGroup(new ItemStack(Items.ENDER_PEARL)));
+            });
+            opponentAt(0.5 + side, FLOOR + up, 0.5 + ahead);
+            server.runOnServer(s -> {
+                opponent.hits.clear();
+                opponent.setNoGravity(false);
+                opponent.setDeltaMovement(launch);
+                if (kind > 0) opponent.strafe = new Vec3(Math.cos(keys), 0, Math.sin(keys)).scale(0.0255);
+            });
+            if (kind == 2) context.getInput().holdKey(o -> o.keyRight);
+            context.waitTicks(wait);
+            aim(shown());
+            bind("PearlGrappling");
+            context.waitTicks(20);
+            context.getInput().releaseKey(o -> o.keyRight);
+            boolean ok = server.computeOnServer(s -> opponent.hits.stream().anyMatch(h -> h.source().equals("thrown")));
+            thrown[kind]++;
+            if (ok) hit[kind]++;
+            else result(String.format(Locale.ROOT, "PearlAir %d kind %d missed: launch %s, wait %d, start (%.1f %.1f %.1f)", i, kind, launch, wait, side, up, ahead));
+            server.runCommand("kill @e[type=ender_pearl]");
+        }
+        result("PearlAir: hits " + Arrays.toString(hit) + " of " + Arrays.toString(thrown));
+        expect(Arrays.stream(hit).sum() >= 17, "PearlAir: hits " + Arrays.toString(hit));
+    }
+
+    /** Presses the bind while looking {@code off} degrees beside the opponent; true if a pearl left the hotbar. */
+    private boolean pearlThrown(double off, int fov) {
+        reset(START, 0, 0);
+        give(1, Items.ENDER_PEARL);
+        opponentAt(0.5, FLOOR, 15.5);
+        set("PearlGrappling", "FOV", fov);
+        aim(shown());
+        client(mc -> { mc.player.setYRot(mc.player.getYRot() + (float) off); return null; });
+        bind("PearlGrappling");
+        context.waitTicks(20);
+        return server.computeOnServer(s -> me(s).getInventory().getItem(1).isEmpty());
+    }
+
+    private void pearlFov() {
+        boolean inside = pearlThrown(30, 45);
+        boolean hit = server.computeOnServer(s -> opponent.hits.stream().anyMatch(h -> h.source().equals("thrown")));
+        boolean outside = pearlThrown(30, 15);
+        result("PearlGrappling, looking 30 degrees off: FOV 45 threw " + inside + " and hit " + hit + ", FOV 15 threw " + outside);
+        expect(inside && hit && !outside, "PearlGrappling: FOV not respected");
+
+        // Two players in the FOV: the one next to the crosshair, although the other one is nearer.
+        reset(START, 0, 0);
+        give(1, Items.ENDER_PEARL);
+        opponentAt(0.5, FLOOR, 15.5);
+        Opponent other = server.computeOnServer(s -> Opponent.join(s, "Other"));
+        server.runOnServer(s -> { other.snapTo(5.5, FLOOR, 8.5, 180, 0); other.setNoGravity(true); });
+        context.waitTicks(70);
+        aim(new Vec3(1, FLOOR + 1, 15.5));
+        bind("PearlGrappling");
+        context.waitTicks(20);
+        boolean right = server.computeOnServer(s -> opponent.hits.size() == 1 && other.hits.isEmpty());
+        server.runOnServer(s -> s.getPlayerList().remove(other));
+        context.waitTicks(3);
+        result("PearlGrappling, two players: hit the one at the crosshair " + right);
+        expect(right, "PearlGrappling: wrong player of two");
+    }
+
+    /** Covers used from a stack of 8 while a charged anchor stands three blocks away. */
+    private int covers(int feet) {
+        reset(START, 0, 0);
+        opponentAt(10.5, FLOOR, 10.5);
+        server.runCommand("difficulty normal");
+        server.runCommand("setblock 0 " + feet + " 0 air");
+        teleport(new Vec3(0.5, feet, 0.5), 0, 20);
+        give(3, new ItemStack(Items.GLOWSTONE, 8));
+        set("Safe Anchor", "Only Own", false);
+        set("Safe Anchor", "Min Damage", 0);
+        set("Safe Anchor", "Max Damage", 30);
+        module("Safe Anchor").setEnabled(true);
+        server.runCommand("setblock 0 -60 3 respawn_anchor[charges=1]");
+        context.waitTicks(25);
+        return 8 - server.computeOnServer(s -> me(s).getInventory().getItem(3).getCount());
+    }
+
+    private void safeAnchor() {
+        int level = covers(FLOOR), below = covers(FLOOR - 1);
+        result("SafeAnchor: covers on the anchor's level " + level + ", one layer below " + below);
+        expect(level > 0 && below == 0, "SafeAnchor: covers on the level " + level + ", below " + below);
+    }
+
+    /** A Lunge spear, an axe that has just been swung, and a bind that waits. */
+    private void waitingLunge() {
+        reset(START, 0, 0);
+        give(0, Items.NETHERITE_AXE);
+        give(1, enchanted(Items.NETHERITE_SPEAR, Enchantments.LUNGE, 3));
+        give(2, Items.STICK);
+        set("LungeSwap", "Lunge Delay", 500);
+        context.getInput().pressKey(o -> o.keyAttack);
+        bind("LungeSwap");
+        context.waitTicks(3);
+    }
+
+    private List<Opponent.Hit> hits() { return server.computeOnServer(s -> List.copyOf(opponent.hits)); }
+
+    private void shieldUp() {
+        server.runOnServer(s -> opponent.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD)));
+        context.waitTicks(3); // the client has to know the item before its use, as with a real player
+        server.runOnServer(s -> opponent.startUsingItem(InteractionHand.OFF_HAND));
+        context.waitTicks(10);
+    }
+
+    private void triggerbot() {
+        for (boolean shield : new boolean[] {false, true}) {
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            opponentAt(0.5, FLOOR, 2.9);
+            if (shield) shieldUp();
+            aim(shown());
+            context.waitTicks(20);
+            module("Triggerbot").setEnabled(true);
+            context.waitTicks(45);
+            List<Opponent.Hit> hits = hits();
+            result("Triggerbot, shield " + shield + ": " + hits);
+            if (shield) expect(hits.isEmpty(), "Triggerbot: hit a shield");
+            else expect(hits.size() >= 3 && hits.stream().allMatch(Opponent.Hit::hurt), "Triggerbot: hits " + hits);
+        }
+        // A swing just emptied the charge, and the crosshair comes onto the opponent.
+        reset(START, 0, 0);
+        give(0, Items.DIAMOND_SWORD);
+        opponentAt(0.5, FLOOR, 2.9);
+        aim(shown().add(0, 6, 0));
+        context.waitTicks(20);
+        module("Triggerbot").setEnabled(true);
+        context.getInput().pressKey(o -> o.keyAttack);
+        context.waitTicks(2);
+        aim(shown());
+        int from = server.computeOnServer(s -> s.getTickCount());
+        context.waitTicks(15);
+        List<Opponent.Hit> first = hits();
+        result("Triggerbot, empty charge: aimed at tick " + from + ", " + first);
+        expect(!first.isEmpty() && first.getFirst().tick() - from <= 2, "Triggerbot: waited before the first hit");
+        set("Triggerbot", "Wait For Charge", 100);
+        server.runOnServer(s -> opponent.hits.clear());
+        context.waitTicks(40);
+        expect(hits().size() >= 2 && hits().stream().allMatch(h -> h.damage() > 6.9), "Triggerbot: Wait For Charge at 100 hit too early " + hits());
+        // Together with the shield breaker, whichever way that is triggered.
+        for (String mode : new String[] {"Automatic", "On Attack"}) {
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            give(1, Items.DIAMOND_AXE);
+            opponentAt(0.5, FLOOR, 1.7); // the blocked hit pushes them back, and they have to stay in reach
+            server.runOnServer(s -> opponent.setNoGravity(false)); // comes back down after a hit
+            shieldUp();
+            aim(shown());
+            context.waitTicks(20);
+            set("AutoShieldBreaker", "Mode", mode);
+            client(mc -> { module("AutoShieldBreaker").setEnabled(true); module("Triggerbot").setEnabled(true); return null; });
+            context.waitTicks(30);
+            List<Opponent.Hit> hits = hits();
+            result("Triggerbot with shield breaker, " + mode + ": " + hits + ", slot " + slot() + ", opponent " + server.computeOnServer(s -> opponent.position())
+                + ", seen " + shown() + ", player " + client(mc -> mc.player.position() + " looks at " + mc.hitResult.getLocation() + " " + mc.hitResult.getType()));
+            expect(!hits.isEmpty() && hits.getFirst().weapon().endsWith("axe"), "Triggerbot: the shield was not broken, " + mode);
+            List<Opponent.Hit> after = hits.stream().filter(h -> h.weapon().endsWith("sword")).toList();
+            expect(after.size() >= 2 && after.stream().allMatch(Opponent.Hit::hurt), "Triggerbot: hits after the shield " + after + ", " + mode);
+            expect(slot() == 0, "Triggerbot: slot not restored, " + mode);
+        }
+    }
+
+    private void silentAura() {
+        for (int fov : new int[] {120, 30}) {
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            opponentAt(2.6, FLOOR, 1.3);
+            set("SilentAura", "FOV", fov);
+            context.waitTicks(10);
+            module("SilentAura").setEnabled(true);
+            context.waitTicks(45);
+            List<Opponent.Hit> hits = hits();
+            float yaw = client(mc -> mc.player.getYRot());
+            result("SilentAura, 70 degrees off, FOV " + fov + ": " + hits.size() + " hits, camera yaw " + yaw);
+            expect(fov == 30 ? hits.isEmpty() : hits.size() >= 3, "SilentAura: " + hits.size() + " hits with FOV " + fov);
+            expect(yaw == 0, "SilentAura: the camera moved");
+        }
+    }
+
+    private void friends() {
+        reset(START, 0, 0);
+        give(0, Items.DIAMOND_SWORD);
+        opponentAt(0.5, FLOOR, 2.9);
+        aim(shown());
+        context.waitTicks(5);
+        middleClick();
+        expect(client(mc -> Friends.has("Opponent")), "Friends: the shortcut did not add the player");
+        client(mc -> { Friends.aliasAndSave(Friends.find("Opponent"), "Boss"); return null; });
+        server.runCommand("say Opponent is here");
+        client(mc -> { module("SilentAura").setEnabled(true); return null; });
+        context.waitTicks(30);
+        context.takeScreenshot("friend-nametag");
+        expect(hits().isEmpty(), "Friends: SilentAura hit a friend");
+        client(mc -> { module("PlayerESP").setEnabled(true); return null; });
+        context.waitTicks(15);
+        context.takeScreenshot("friend-esp");
+        client(mc -> { module("PlayerESP").setEnabled(false); module("SilentAura").setEnabled(false); return null; });
+
+        // The same shot that hits the opponent in the InstaCart scenario.
+        teleport(START, 0, 25);
+        opponentAt(0.5, FLOOR, 4.5);
+        give(0, enchanted(Items.BOW, Enchantments.FLAME, 1));
+        give(1, Items.RAIL);
+        give(2, Items.TNT_MINECART);
+        give(9, Items.ARROW);
+        module("InstaCart").setEnabled(true);
+        context.waitTicks(5);
+        server.runOnServer(s -> cartsLoaded.clear());
+        context.getInput().holdKeyFor(o -> o.keyUse, 5);
+        context.waitTicks(15);
+        expect(server.computeOnServer(s -> cartsLoaded.isEmpty()), "Friends: InstaCart placed a cart near a friend");
+        client(mc -> { module("InstaCart").setEnabled(false); return null; });
+
+        give(0, Items.DIAMOND_SWORD);
+        opponentAt(0.5, FLOOR, 2.9);
+        teleport(START, 0, 0);
+        aim(shown());
+        server.runOnServer(s -> opponent.hits.clear());
+        client(mc -> { Friends.find("Opponent").on = false; module("SilentAura").setEnabled(true); return null; });
+        context.waitTicks(30);
+        int duel = hits().size();
+        result("Friends: " + duel + " hits after switching the friend off");
+        expect(duel > 0, "Friends: a friend switched off was still spared");
+        client(mc -> { module("SilentAura").setEnabled(false); return null; });
+
+        context.setScreen(ClickGuiScreen::new);
+        context.getInput().setCursorPos(85, 305);
+        context.waitTicks(2);
+        context.getInput().pressMouse(0);
+        context.waitTicks(15);
+        context.takeScreenshot("menu-friends");
+        context.setScreen(() -> null);
+        aim(shown());
+        context.waitTicks(5);
+        middleClick();
+        expect(client(mc -> Friends.find("Opponent") == null), "Friends: the shortcut did not remove the friend");
+    }
+
+    private void profiles() {
+        reset(START, 0, 0);
+        set("SilentAura", "FOV", 50);
+        client(mc -> { module("Triggerbot").setEnabled(true); return null; });
+        context.setScreen(ClickGuiScreen::new);
+        context.waitTicks(10);
+        click(85, 275);
+        saveAs("Crystal");
+        expect(client(mc -> Profiles.active().equals("Crystal")), "Profiles: the menu did not save one");
+        click(765, 146);
+        expect(client(mc -> fov() == 50), "Profiles: reset without asking");
+        click(765, 146);
+        expect(client(mc -> fov() != 50 && PitufosClient.modules().all().stream().noneMatch(Module::isEnabled)), "Profiles: reset left something");
+        set("SilentAura", "FOV", 90);
+        saveAs("Sword");
+        context.takeScreenshot("menu-profiles");
+        click(660, 187); // Crystal, first of the list
+        expect(client(mc -> Profiles.active().equals("Crystal") && fov() == 50 && module("Triggerbot").isEnabled()), "Profiles: Crystal was changed");
+        // a change that is not saved survives a restart, but stays out of the file
+        set("SilentAura", "FOV", 70);
+        client(mc -> { ConfigManager.save(); Profiles.init(); return null; });
+        expect(client(mc -> Profiles.active().equals("Crystal") && fov() == 70), "Profiles: lost at the next start");
+        client(mc -> { joinAgain(); return null; });
+        context.waitTicks(3);
+        expect(client(mc -> Profiles.active().equals("Crystal")), "Profiles: joining a server dropped the chosen one");
+        expect(client(mc -> Profiles.load("Crystal") && fov() == 50), "Profiles: saved without being asked");
+        saveAs("Sword"); // the name exists: asks first
+        expect(client(mc -> Profiles.active().equals("Crystal")), "Profiles: overwrote without asking");
+        click(660, 146);
+        expect(client(mc -> Profiles.active().equals("Sword") && fov() == 50), "Profiles: did not overwrite");
+        click(797, 187);
+        expect(client(mc -> Profiles.exists("Crystal")), "Profiles: deleted without asking");
+        click(790, 187);
+        expect(client(mc -> !Profiles.exists("Crystal")), "Profiles: not deleted");
+        client(mc -> { Profiles.delete("Sword"); module("Triggerbot").setEnabled(false); return null; });
+        context.setScreen(() -> null);
+        result("Profiles: saved, reset, loaded, overwritten and deleted");
+    }
+
+    private void saveAs(String name) {
+        click(700, 119);
+        context.getInput().typeChars(name);
+        click(660, 146);
+    }
+
+    /** The profiles take the connection for a new one. */
+    private static void joinAgain() {
+        try {
+            var joined = Profiles.class.getDeclaredField("joined");
+            joined.setAccessible(true);
+            joined.set(null, null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private int fov() {
+        return ((NumberSetting) module("SilentAura").settings.stream().filter(s -> s.name.equals("FOV")).findFirst().orElseThrow()).intValue();
+    }
+
+    private void click(int x, int y) {
+        context.getInput().setCursorPos(x, y);
+        context.waitTicks(2);
+        context.getInput().pressMouse(0);
+        context.waitTicks(10);
+    }
+
+    private void middleClick() {
+        client(mc -> {
+            try { // the test input sends clicks without their modifier keys
+                var click = net.minecraft.client.MouseHandler.class.getDeclaredMethod("onButton", long.class, net.minecraft.client.input.MouseButtonInfo.class, int.class);
+                click.setAccessible(true);
+                var button = new net.minecraft.client.input.MouseButtonInfo(GLFW.GLFW_MOUSE_BUTTON_MIDDLE, GLFW.GLFW_MOD_SHIFT);
+                click.invoke(mc.mouseHandler, mc.getWindow().handle(), button, GLFW.GLFW_PRESS);
+                click.invoke(mc.mouseHandler, mc.getWindow().handle(), button, GLFW.GLFW_RELEASE);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+            return null;
+        });
+        context.waitTicks(3);
+    }
+
+    private void hitSelect() {
+        long[] wasted = new long[2];
+        for (int on = 0; on < 2; on++) {
+            reset(START, 0, 0);
+            opponentAt(0.5, FLOOR, 2.9);
+            aim(shown());
+            module("HitSelect").setEnabled(on == 1);
+            for (int i = 0; i < 12; i++) {
+                context.getInput().pressKey(o -> o.keyAttack);
+                context.waitTicks(2);
+            }
+            List<Opponent.Hit> hits = hits();
+            wasted[on] = hits.stream().filter(h -> !h.hurt()).count();
+            result("HitSelect " + (on == 1) + ": " + hits.size() + " hits, " + wasted[on] + " wasted");
+            expect(hits.stream().filter(Opponent.Hit::hurt).count() >= 3, "HitSelect: too few hits");
+        }
+        expect(wasted[0] > 0 && wasted[1] == 0, "HitSelect: wasted " + wasted[0] + " without, " + wasted[1] + " with it");
+    }
+
+    private void hitSwap() {
+        reset(START, 0, 0);
+        give(0, Items.DIAMOND_SWORD);
+        give(1, enchanted(Items.MACE, Enchantments.BREACH, 4));
+        opponentAt(0.5, FLOOR, 2.9);
+        aim(shown());
+        context.waitTicks(20);
+        module("HitSwap").setEnabled(true);
+        context.getInput().pressKey(o -> o.keyAttack);
+        context.waitTicks(4);
+        result("HitSwap, breach: " + hits() + ", slot " + slot());
+        expect(hits().size() == 1 && hits().getFirst().weapon().endsWith("mace") && slot() == 0, "HitSwap: no breach hit");
+
+        for (boolean slam : new boolean[] {false, true}) {
+            reset(START, 0, 90);
+            give(0, Items.DIAMOND_SWORD);
+            give(1, enchanted(Items.MACE, Enchantments.DENSITY, 5));
+            give(2, Items.DIAMOND_AXE);
+            opponentAt(0.5, FLOOR, 0.5);
+            set("HitSwap", "Stun Slam", slam);
+            module("HitSwap").setEnabled(true);
+            if (slam) { // beside a shield, falling in front of it
+                opponentAt(0.5, FLOOR, 2.4);
+                shieldUp();
+            }
+            teleport(START.add(0, 7, 0), 0, 90);
+            for (int i = 0; i < 30 && client(mc -> mc.player.getY()) > FLOOR + 2.9; i++) context.waitTick();
+            aim(shown());
+            context.getInput().pressKey(o -> o.keyAttack);
+            context.waitTicks(5);
+            result("HitSwap, falling, stun slam " + slam + ": " + hits() + ", slot " + slot());
+            expect(hits().stream().anyMatch(h -> h.source().equals("mace_smash") && h.hurt()), "HitSwap: no smash, stun slam " + slam);
+            expect(slot() == 0, "HitSwap: slot not restored");
+        }
+    }
+
+    private void autoMace() {
+        reset(START, 0, 0);
+        give(1, Items.MACE);
+        opponentAt(1.6, FLOOR, 1.6);
+        set("AutoMace", "Auto Hit", "Silent Aim");
+        set("AutoMace", "Player Range", 8);
+        module("AutoMace").setEnabled(true);
+        teleport(START.add(0, 12, 0), 0, 0);
+        context.waitTicks(45);
+        long smashes = hits().stream().filter(h -> h.source().equals("mace_smash") && h.hurt()).count();
+        result("AutoMace, silent aim: " + hits() + ", slot " + slot());
+        expect(smashes >= 1, "AutoMace: no smash");
+    }
+
+    private void crystalAura() {
+        for (boolean armor : new boolean[] {true, false}) {
+            reset(START, 0, 0);
+            server.runCommand("difficulty normal");
+            give(0, Items.DIAMOND_SWORD);
+            give(4, new ItemStack(Items.END_CRYSTAL, 16));
+            if (armor) {
+                ItemStack[] set = {enchanted(Items.NETHERITE_HELMET, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_CHESTPLATE, Enchantments.BLAST_PROTECTION, 4),
+                    enchanted(Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION, 4)};
+                onServer(me -> {
+                    me.setItemSlot(EquipmentSlot.HEAD, set[0]);
+                    me.setItemSlot(EquipmentSlot.CHEST, set[1]);
+                    me.setItemSlot(EquipmentSlot.LEGS, set[2]);
+                    me.setItemSlot(EquipmentSlot.FEET, set[3]);
+                });
+            }
+            server.runCommand("setblock 0 -61 3 obsidian");
+            opponentAt(0.5, FLOOR, 5.5);
+            context.waitTicks(5);
+            module("CrystalAura").setEnabled(true);
+            context.waitTicks(40);
+            long blasts = hits().stream().filter(h -> h.source().contains("explosion")).count();
+            int left = server.computeOnServer(s -> me(s).getInventory().getItem(4).getCount());
+            client(mc -> { module("CrystalAura").setEnabled(false); return null; });
+            context.waitTicks(3);
+            result("CrystalAura, own armor " + armor + ": " + blasts + " explosions, " + left + " of 16 crystals left, slot " + slot());
+            if (armor) expect(blasts >= 2, "CrystalAura: " + blasts + " explosions");
+            else expect(left == 16, "CrystalAura: went over Max Self Damage");
+            expect(slot() == 0, "CrystalAura: slot not restored");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Vec3 drawnEnd() {
+        return client(mc -> {
+            try {
+                var path = module("Trajectories").getClass().getDeclaredField("path");
+                path.setAccessible(true);
+                return ((List<Vec3>) path.get(module("Trajectories"))).getLast();
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private void visuals() {
+        reset(START, 0, 0);
+        opponentAt(0.5, FLOOR, 3.5);
+        for (String mode : new String[] {"Skeleton", "2D"}) {
+            set("PlayerESP", "Mode", mode);
+            module("PlayerESP").setEnabled(true);
+            aim(shown());
+            context.waitTicks(10);
+            context.takeScreenshot("esp-" + mode.toLowerCase(Locale.ROOT));
+        }
+        set("PlayerESP", "Mode", "Corners");
+        client(mc -> { module("PlayerESP").setEnabled(false); return null; });
+
+        opponentAt(8.5, FLOOR, 0.5);
+        teleport(START, 0, -8);
+        module("Trajectories").setEnabled(true);
+        for (Item item : new Item[] {Items.BOW, Items.SNOWBALL, Items.SPLASH_POTION}) {
+            server.runCommand("kill @e[type=!player]");
+            give(9, Items.ARROW);
+            give(0, item);
+            context.waitTicks(10);
+            Vec3 drawn = drawnEnd();
+            context.takeScreenshot("trajectory-" + item.toString().replace("minecraft:", ""));
+            Vec3[] landed = {null};
+            boolean bow = item == Items.BOW;
+            context.getInput().holdKeyFor(o -> o.keyUse, bow ? 25 : 1);
+            for (int i = 0; i < 60; i++) {
+                Vec3 at = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.projectile.Projectile.class,
+                    new net.minecraft.world.phys.AABB(-40, -64, -5, 40, 0, 90)).stream().findFirst().map(net.minecraft.world.entity.Entity::position).orElse(null));
+                if (at != null) landed[0] = at;
+                context.waitTick();
+            }
+            result("Trajectories " + item + ": drawn end " + drawn + ", last seen " + landed[0]);
+            // Vanilla spreads every shot at random (a snowball by up to 2.2 blocks here), and a thrown item is gone in the tick it lands.
+            expect(landed[0] != null && landed[0].distanceTo(drawn) < (bow ? 3 : 2.3), "Trajectories: " + item + " drawn to " + drawn + ", flew to " + landed[0]);
+        }
+        client(mc -> { module("Trajectories").setEnabled(false); return null; });
+    }
+
+    private void interruptions() {
+        waitingLunge();
+        int during = slot();
+        context.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
+        context.waitTicks(3);
+        context.setScreen(() -> null);
+        context.waitTicks(15);
+        double moved = client(mc -> mc.player.getZ()) - START.z;
+        result("Interruption by a screen: slot " + during + " -> " + slot() + ", moved " + moved);
+        expect(during == 2 && slot() == 0 && moved < 0.1, "A screen did not cancel LungeSwap");
+
+        waitingLunge();
+        client(mc -> { module("LungeSwap").setEnabled(false); return null; });
+        context.waitTicks(15);
+        moved = client(mc -> mc.player.getZ()) - START.z;
+        result("Interruption by disabling: slot " + slot() + ", moved " + moved);
+        expect(slot() == 0 && moved < 0.1, "Disabling did not cancel LungeSwap");
+
+        // The player dies during a sequence, and the next one works again after the respawn.
+        waitingLunge();
+        server.runCommand("kill @a[name=!Opponent]");
+        context.waitTicks(5);
+        client(mc -> { mc.player.respawn(); return null; });
+        context.waitTicks(80);
+        context.setScreen(() -> null);
+        autoCobweb();
+    }
+
+    private void menu() {
+        reset(START, 0, 0);
+        client(mc -> { module("PearlGrappling").bind.set(71); module("AutoCobweb").bind.set(67); module("WTap").setEnabled(true); return null; });
+        context.setScreen(ClickGuiScreen::new);
+        context.waitTicks(20);
+        context.takeScreenshot("menu-combat");
+        menuCost("Menu");
+        context.getInput().setCursorPos(85, 364);
+        context.waitTicks(2);
+        context.getInput().pressMouse(0);
+        context.waitTicks(15);
+        context.takeScreenshot("menu-keybinds");
+        int row = 0;
+        for (String category : new String[] {"movement", "misc", "visual", "drdonut"}) {
+            context.getInput().setCursorPos(85, 127 + 31 * row++);
+            context.waitTicks(2);
+            context.getInput().pressMouse(0);
+            context.waitTicks(10);
+            context.takeScreenshot("menu-" + category);
+        }
+        context.setScreen(() -> null);
+        context.setScreen(ClickGuiScreen::new);
+        context.waitTicks(2);
+        context.getInput().typeChars("anchor");
+        context.waitTicks(15);
+        context.takeScreenshot("menu-search");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        expect(client(mc -> mc.gui.screen() != null), "Menu: the first Escape only clears a search");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        expect(client(mc -> mc.gui.screen() == null), "Menu: Escape did not close it");
+        context.setScreen(ClickGuiScreen::new);
+        context.waitTicks(2);
+        context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT_SHIFT);
+        context.waitTicks(2);
+        expect(client(mc -> mc.gui.screen() == null), "Menu: its own key did not close it");
+        client(mc -> { module("PearlGrappling").bind.set(-1); module("AutoCobweb").bind.set(-1); return null; });
+        context.setScreen(() -> null);
+    }
+
+    private static Object read(Object of, String field) {
+        for (Class<?> c = of.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                var f = c.getDeclaredField(field);
+                f.setAccessible(true);
+                return f.get(of);
+            } catch (NoSuchFieldException e) {
+                continue;
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        }
+        throw new AssertionError("no field " + field);
+    }
+
+    private Object screen(String field) { return client(mc -> read(mc.gui.screen(), field)); }
+
+    private String menuName() { return client(mc -> mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getSimpleName()); }
+
+    /** Moves the mouse to a spot of the menu, in its own pixels. */
+    private void point(double x, double y) {
+        double scale = (float) screen("uiScale") * client(mc -> mc.getWindow().getGuiScale());
+        context.getInput().setCursorPos(x * scale, y * scale);
+        context.waitTicks(2);
+    }
+
+    private void clickAt(double x, double y, int button) {
+        point(x, y);
+        context.getInput().pressMouse(button);
+        context.waitTicks(10);
+    }
+
+    /** Where a petal is: Movement, Misc, Combat, DrDonut, Visual. */
+    private double[] petal(int index) {
+        double angle = (float) screen("turn") + index * Math.PI * 2 / 5;
+        return new double[] {(float) screen("centerX") + Math.sin(angle) * 98, (float) screen("centerY") - Math.cos(angle) * 98};
+    }
+
+    private void clickPetal(int index) {
+        context.waitTicks(40); // the flower calms down after a push
+        double[] at = petal(index);
+        clickAt(at[0], at[1], 0);
+        context.waitTicks(10);
+    }
+
+    private void shot(String name) {
+        context.takeScreenshot(name);
+    }
+
+    private void menuV2() {
+        reset(START, 0, 0);
+        client(mc -> { dev.pitufos.client.config.GuiSettings.V2.set(false); return null; });
+        context.setScreen(ClickGuiScreen::open);
+        context.waitTicks(15);
+        expect(menuName().equals("ClickGuiScreen"), "MenuV2: the classic menu is not the default");
+        context.getInput().setCursorPos(85, 334);
+        context.waitTicks(2);
+        context.getInput().pressMouse(0);
+        context.waitTicks(10);
+        context.takeScreenshot("v2-button");
+        context.getInput().setCursorPos(722, 122);
+        context.waitTicks(2);
+        context.getInput().pressMouse(0);
+        context.waitTicks(20);
+        expect(menuName().equals("PitufosV2Screen"), "MenuV2: the button opened " + menuName());
+        client(mc -> { mc.getWindow().setWindowed(1600, 900); return null; });
+        context.waitTicks(15);
+        shot("v2-window-settings");
+        menuCost("Menu v2, window");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        expect(menuName().equals("PitufosV2Screen"), "MenuV2: Escape with a window open closed the menu");
+        point(5, 5);
+        for (int i = 0; i < 4; i++) shot("v2-spin" + i);
+        context.waitTicks(60);
+        float from = (float) screen("turn");
+        context.waitTicks(10);
+        double turned = Math.IEEEremainder((float) screen("turn") - from, 2 * Math.PI);
+        expect(turned > 0.05 && turned < 0.4, "MenuV2: the flower should turn slowly clockwise, turned " + turned);
+        double[] over = petal(0);
+        point(over[0], over[1]);
+        context.waitTicks(40);
+        expect((float) screen("spin") < 0.02f, "MenuV2: the flower does not stop under the mouse");
+        shot("v2-flower");
+        menuCost("Menu v2, flower");
+        sameInJava();
+
+        clickPetal(2);
+        expect(String.valueOf(screen("shown")).equals("COMBAT"), "MenuV2: the Combat petal opened " + screen("shown"));
+        point(5, 5);
+        shot("v2-combat");
+        menuCost("Menu v2, combat");
+        Module first = client(mc -> (Module) ((List<?>) read(mc.gui.screen(), "listed")).getFirst());
+        boolean before = first.isEnabled();
+        clickAt(60, 78 + 15 + 12, 0);
+        expect(first.isEnabled() != before, "MenuV2: a click did not switch " + first.name);
+        clickAt(60, 78 + 15 + 12, 1);
+        context.waitTicks(10);
+        expect(first.isEnabled() != before && screen("opened") == first, "MenuV2: a right click did not open " + first.name);
+        shot("v2-card");
+        menuCost("Menu v2, card");
+        int x = 15 + 146 + 12 + 17, rows = client(mc -> (int) read(mc.gui.screen(), "dY1")) + 3; // Bind Mode, three switches, Delay
+        clickAt(x + 150, rows + 12, 0);
+        expect(screen("dropdown") instanceof ModeSetting, "MenuV2: no list for Bind Mode");
+        shot("v2-dropdown");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        clickAt(x + 90, rows + 24 + 3 * 22 + 21, 0);
+        RangeSetting delay = client(mc -> first.settings.stream().filter(s -> s instanceof RangeSetting).map(RangeSetting.class::cast).findFirst().orElseThrow());
+        expect(delay.get().high() > 0, "MenuV2: the slider did not move, " + delay.get());
+        client(mc -> { delay.reset(); first.setEnabled(before); return null; });
+        clickAt(5, 5, 0);
+        expect(screen("opened") == null && screen("shown") != null, "MenuV2: a click outside did not close only the card");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(15);
+        expect(screen("shown") == null && menuName().equals("PitufosV2Screen"), "MenuV2: Escape did not close the list");
+
+        clickAt((int) screen("vw") / 2.0, (int) screen("vh") - 20, 0);
+        context.getInput().typeChars("anchor");
+        context.waitTicks(20);
+        shot("v2-search");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(15);
+        clickAt((float) screen("centerX"), (float) screen("centerY"), 0);
+        context.waitTicks(10);
+        expect(screen("drawer").toString().equals("SETTINGS"), "MenuV2: the head opened " + screen("drawer"));
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(15);
+        int width = (int) screen("vw"), bottom = (int) screen("vh") - 20;
+        String[] tabs = {"keybinds", "friends", "configs"};
+        for (int i = 0; i < tabs.length; i++) {
+            clickAt(width - 34 - i * 50, bottom, 0);
+            expect(screen("drawer").toString().equalsIgnoreCase(tabs[i]), "MenuV2: " + tabs[i] + " opened " + screen("drawer"));
+            shot("v2-window-" + tabs[i]);
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitTicks(15);
+        }
+        clickPetal(4);
+        for (String name : new String[] {"PlayerESP", "Disguise", "Base Finder"}) {
+            client(mc -> {
+                try {
+                    var select = mc.gui.screen().getClass().getDeclaredMethod("selectModule", Module.class);
+                    select.setAccessible(true);
+                    select.invoke(mc.gui.screen(), module(name));
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+                return null;
+            });
+            context.waitTicks(15);
+            shot("v2-module-" + name);
+        }
+        client(mc -> { mc.getWindow().setWindowed(854, 480); return null; });
+        context.waitTicks(10);
+        shot("v2-small");
+        for (int i = 0; i < 3; i++) {
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitTicks(3);
+        }
+        expect(menuName().equals("none"), "MenuV2: three times Escape did not close it");
+        client(mc -> { dev.pitufos.client.config.GuiSettings.V2.set(false); return null; });
+    }
+
+    /** The menu must look the same on systems without the Rust library. */
+    private void sameInJava() {
+        result("Menu vertices in Rust and Java: " + client(mc -> {
+            try {
+                var batch = Class.forName("dev.pitufos.client.gui.MenuBatch");
+                var java = Class.forName("dev.pitufos.client.gui.JavaMenu").getDeclaredConstructor(long.class);
+                java.setAccessible(true);
+                long[] at = new long[1];
+                int[] used = new int[1];
+                for (String name : new String[] {"commands", "used"}) {
+                    var f = batch.getDeclaredField(name);
+                    f.setAccessible(true);
+                    if (name.equals("used")) used[0] = f.getInt(null);
+                    else at[0] = f.getLong(null);
+                }
+                java.nio.ByteBuffer a = org.lwjgl.system.MemoryUtil.memAlloc(used[0] * 28 * 24 + (1 << 20)), b = org.lwjgl.system.MemoryUtil.memAlloc(used[0] * 28 * 24 + (1 << 20));
+                int rust = dev.pitufos.client.nativelib.Native.buildMenu(at[0], used[0], org.lwjgl.system.MemoryUtil.memAddress(a));
+                Object menu = java.newInstance(org.lwjgl.system.MemoryUtil.memAddress(b));
+                var build = menu.getClass().getDeclaredMethod("build", long.class, int.class);
+                build.setAccessible(true);
+                int plain = (int) build.invoke(menu, at[0], used[0]);
+                float worst = 0;
+                int colors = 0;
+                for (int i = 0; i < Math.min(rust, plain) * 24; i += 4) {
+                    if (i % 24 == 20) colors += a.getInt(i) == b.getInt(i) ? 0 : 1;
+                    else worst = Math.max(worst, Math.abs(a.getFloat(i) - b.getFloat(i)));
+                }
+                org.lwjgl.system.MemoryUtil.memFree(a);
+                org.lwjgl.system.MemoryUtil.memFree(b);
+                expect(rust == plain && rust > 1000 && worst < 0.001f && colors == 0, "Menu: Java draws something else");
+                return rust + " and " + plain + ", largest difference " + worst + ", " + colors + " other colours";
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        }));
+    }
+
+    /** What one frame of the open screen costs on the CPU: drawing it into the gui state and writing its vertices. */
+    private void menuCost(String name) {
+        result(name + " frame: " + client(mc -> {
+            long[] times = new long[400];
+            int elements = 0;
+            try (var bytes = new com.mojang.blaze3d.vertex.ByteBufferBuilder(1 << 20)) {
+                for (int i = 0; i < times.length; i++) {
+                    var state = new net.minecraft.client.renderer.state.gui.GuiRenderState();
+                    var builders = new java.util.HashMap<com.mojang.blaze3d.vertex.VertexFormat, com.mojang.blaze3d.vertex.BufferBuilder>();
+                    int[] count = {0};
+                    long start = System.nanoTime();
+                    mc.gui.screen().extractRenderState(new net.minecraft.client.gui.GuiGraphicsExtractor(mc, state, 5, 5), 5, 5, 0);
+                    state.forEachElement(e -> {
+                        count[0]++;
+                        var format = e.pipeline().getVertexFormatBinding(0);
+                        var to = builders.computeIfAbsent(format, f -> new com.mojang.blaze3d.vertex.BufferBuilder(
+                            bytes, com.mojang.blaze3d.PrimitiveTopology.QUADS, f));
+                        e.buildVertices(to);
+                    }, net.minecraft.client.renderer.state.gui.GuiRenderState.TraverseRange.ALL);
+                    times[i] = System.nanoTime() - start;
+                    elements = count[0];
+                    bytes.clear();
+                }
+            }
+            Arrays.sort(times);
+            return "%.0f us median, %d elements".formatted(times[times.length / 2] / 1000.0, elements);
+        }));
+    }
+
+    // ---- helpers
+
+    private void approach() {
+        for (int i = 0; i < 40; i++) {
+            aim(new Vec3(0.5, FLOOR + 1.2, 2.5));
+            context.waitTick();
+            if (client(mc -> mc.player.isSprinting() && mc.player.getZ() > -0.4)) return;
+        }
+        throw new AssertionError("Never got near the opponent");
+    }
+
+    private void reset(Vec3 at, float yaw, float pitch) {
+        for (var key : List.<java.util.function.Function<net.minecraft.client.Options, net.minecraft.client.KeyMapping>>of(o -> o.keyUp, o -> o.keySprint, o -> o.keyUse, o -> o.keyAttack))
+            context.getInput().releaseKey(key);
+        client(mc -> {
+            for (Module m : PitufosClient.modules().all()) {
+                m.setEnabled(false);
+                if (m.getClass().getPackageName().endsWith("combat")) for (Setting<?> s : m.settings) if (!(s instanceof dev.pitufos.client.setting.KeybindSetting)) s.reset();
+            }
+            mc.player.getInventory().setSelectedSlot(0);
+            return null;
+        });
+        server.runCommand("fill -15 -60 -15 15 -40 15 air");
+        server.runCommand("fill -15 -61 -15 15 -61 15 grass_block");
+        server.runCommand("fill -15 -63 -15 15 -62 15 dirt");
+        server.runCommand("kill @e[type=!player]");
+        server.runOnServer(s -> {
+            for (ServerPlayer p : List.of(me(s), opponent)) {
+                p.getInventory().clearContent();
+                p.setGameMode(GameType.SURVIVAL);
+                p.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);
+                p.setHealth(1000);
+                p.getFoodData().setFoodLevel(20);
+                p.clearFire();
+                p.stopUsingItem();
+                p.getCooldowns().removeCooldown(p.getCooldowns().getCooldownGroup(new ItemStack(Items.SHIELD)));
+                p.getCooldowns().removeCooldown(p.getCooldowns().getCooldownGroup(new ItemStack(Items.ENDER_PEARL)));
+            }
+        });
+        teleport(at, yaw, pitch);
+        context.waitTicks(20);
+        server.runOnServer(s -> { opponent.hits.clear(); opponent.pushes.clear(); });
+    }
+
+    private void teleport(Vec3 at, float yaw, float pitch) {
+        onServer(me -> {
+            me.setDeltaMovement(Vec3.ZERO);
+            me.connection.teleport(at.x, at.y, at.z, yaw, pitch);
+        });
+        context.waitTicks(2);
+    }
+
+    private void opponentAt(double x, double y, double z) {
+        server.runOnServer(s -> {
+            opponent.snapTo(x, y, z, 180, 0);
+            opponent.setYHeadRot(180);
+            opponent.setNoGravity(true); // stays where the scenario wants it
+            opponent.walk = opponent.strafe = Vec3.ZERO;
+            opponent.setDeltaMovement(Vec3.ZERO);
+        });
+        context.waitTicks(6);
+    }
+
+    /** The middle of the opponent, where the client shows it. */
+    private Vec3 shown() {
+        return client(mc -> mc.level.players().stream().filter(p -> p.getName().getString().equals("Opponent")).findFirst().orElseThrow().getBoundingBox().getCenter());
+    }
+
+    private static ServerPlayer me(MinecraftServer s) {
+        return s.getPlayerList().getPlayers().stream().filter(p -> !(p instanceof Opponent)).findFirst().orElseThrow();
+    }
+
+    private void onServer(Consumer<ServerPlayer> action) { server.runOnServer(s -> action.accept(me(s))); }
+
+    private void give(int slot, Item item) { give(slot, new ItemStack(item)); }
+
+    private void give(int slot, ItemStack stack) {
+        onServer(me -> me.getInventory().setItem(slot, stack));
+        context.waitTicks(1);
+    }
+
+    private ItemStack enchanted(Item item, ResourceKey<Enchantment> key, int level) {
+        return server.computeOnServer(s -> {
+            ItemStack stack = new ItemStack(item);
+            stack.enchant(s.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key), level);
+            return stack;
+        });
+    }
+
+    private void aim(Vec3 point) {
+        client(mc -> {
+            LocalPlayer p = mc.player;
+            Vec3 d = point.subtract(p.getEyePosition());
+            p.setYRot((float) Math.toDegrees(Math.atan2(d.z, d.x)) - 90);
+            p.setXRot((float) -Math.toDegrees(Math.atan2(d.y, d.horizontalDistance())));
+            return null;
+        });
+    }
+
+    private boolean isWeb(int x, int y, int z) { return server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(x, y, z)).is(Blocks.COBWEB)); }
+
+    /** The slot the server knows. */
+    private int slot() { return server.computeOnServer(s -> me(s).getInventory().getSelectedSlot()); }
+
+    private Module module(String name) {
+        return PitufosClient.modules().all().stream().filter(m -> m.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    private void bind(String name) { client(mc -> { module(name).onKeybind(); return null; }); }
+
+    private void set(String module, String setting, Object value) {
+        Setting<?> s = module(module).settings.stream().filter(x -> x.name.equals(setting)).findFirst().orElseThrow();
+        if (s instanceof NumberSetting n) n.set(((Number) value).doubleValue());
+        else if (s instanceof RangeSetting x) x.setEnds(((Number) value).intValue(), ((Number) value).intValue());
+        else if (s instanceof BoolSetting b) b.set((Boolean) value);
+        else if (s instanceof ModeSetting m) m.set((String) value);
+    }
+
+    private <T> T client(java.util.function.Function<Minecraft, T> action) { return context.computeOnClient(action::apply); }
+
+    private void result(String line) { System.out.println("RESULT " + line); }
+
+    private void expect(boolean ok, String message) {
+        if (ok) return;
+        failures.add(message);
+        result("FAILED " + message);
+    }
+}

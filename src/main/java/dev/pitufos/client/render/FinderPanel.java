@@ -73,7 +73,7 @@ public final class FinderPanel {
 
     /** Animated liquid-glass slab (shaders/core/liquid_glass.fsh); the clock travels in the integer part of u. */
     private static void glass(GuiGraphicsExtractor g, int x, int y, int w, int h, int accent) {
-        float frame = (System.currentTimeMillis() >> 4) & 2047;
+        float frame = GuiSettings.reducedMotion() ? 0 : (System.currentTimeMillis() >> 4) & 2047;
         g.blit(GuiSettings.PARTICLES.on() ? GLASS_PARTICLES : GLASS, DUMMY, x, y, frame, 0f, w, h, 1, 1, 1, 1,
             Colors.alpha(accent, Math.round(GuiSettings.TRANSLUCENCY.flt() / 100f * 255)));
     }

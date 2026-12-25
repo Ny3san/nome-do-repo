@@ -2,15 +2,21 @@
 
 Fabric client mod for Minecraft 26.2 (unobfuscated, Mojang names, Java 25, Loom 1.20, Gradle 9.9). Build: `./gradlew build`; run: `./gradlew runClient`.
 JDK 25 lives at `C:/Users/user/.jdks/temurin25` (set via `org.gradle.java.home` in gradle.properties). The old 1.21.11 version (Yarn) is backed up in `backup-1.21.11/`.
+Extra 1.21.11 build of this same code: `./gradlew -p mc-1.21.11 build`. It copies `src/` with the renames listed in `mc-1.21.11/build.gradle`; a file in `mc-1.21.11/src` replaces the one with the same path. 26.2 stays the main version.
 World geometry goes through `LevelRenderEvents.COLLECT_SUBMITS` + `submitCustomGeometry` (see `render/Render3D`).
 
 ## Layout
 - `modules/{combat,movement,misc,visual,DrDonut}` — one package per GUI category (`module/Category`). See `AGENTES.md` for placement. Register each module once in `ModuleManager`.
-- `native/` — Rust cdylib (no dependencies, raw JNI). `cargo build --release` runs from Gradle (`buildNative`) and the DLL is bundled under `natives/`. Hot paths: `buildTargets` (ESP culling/fade/geometry) and `stepParticles` (menu). Every native call has a Java fallback (`TargetRenderer.drawJava`, `Backdrop.stepJava`); keep both identical when changing layouts (documented at the top of `native/src/lib.rs`).
+- `native/` — Rust cdylib (no dependencies, raw JNI). `cargo build --release` runs from Gradle (`buildNative`) and the DLL is bundled under `natives/`. Hot paths: `buildTargets` (ESP culling/fade/geometry) and `buildMenu` (menu drawing), `stepParticles` and `stepPetals` (menu). Every native call has a Java fallback (`TargetRenderer.drawJava`, `Backdrop.stepJava`, `gui/JavaMenu`); keep both identical when changing layouts (documented at the top of `native/src/lib.rs`).
+
+- `config/Profiles` owns the files in `config/pitufosclient/` (index, one file per profile); `command/PitufosCommands` has `/profile`. Commands, files and user-facing rules are in `README.md`.
+- `./gradlew check` runs `SelfCheck` (Streamer Mode patterns, profile matching); `cargo test` in `native/` checks the geometry.
 
 ## Performance rules
 - No per-frame allocations in `onRender3d` / `Render3D` (no `new Vec3d`, `new Box`, varargs).
 - Block-entity scans go through `render/ChunkScan` (per-chunk cache); apply range and toggles at render time.
+- `buildTargets` writes Minecraft's own vertex formats; `BufferBuilderMixin` copies them in one block. Per-vertex `VertexConsumer` calls are only the fallback (shader mods, moved pose).
+- Submit fills, lines and labels with their own `Render3D` order. Vanilla batches one order in a HashMap, so the draw order inside it is random per start.
 - Cull by distance and camera side (`EspDraw.View`) before emitting geometry.
 
 ## Memory: CPC (camada por camada)

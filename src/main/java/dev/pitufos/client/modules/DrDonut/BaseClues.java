@@ -11,42 +11,73 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.AmethystClusterBlock;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.phys.AABB;
 
 /** One marker per kind per chunk, even in very large farms. */
 public final class BaseClues {
-    public enum Kind {
-        STORAGE("Storage", 2, 0xFFFFC555, Items.CHEST, "Storage"),
-        EQUIPMENT("Equipment", 6, 0xFF56DEFF, Items.ENDER_CHEST, "Gear"),
-        MACHINE("Machines", 3, 0xFFFF8954, Items.HOPPER, "Machines"),
-        GROWTH("Tall growth", 3, 0xFF85E58A, Items.BAMBOO, "Growth"),
-        CRYSTAL("Amethyst", 1, 0xFFD69AFF, Items.AMETHYST_CLUSTER, "Amethyst"),
-        LIGHT("Lighting", 1, 0xFFFFF19A, Items.TORCH, "Lighting"),
-        HIDDEN("Hidden light", 6, 0xFFFF66D9, Items.GLOWSTONE_DUST, "Hidden light"),
-        DEEPSLATE("Crafted deepslate", 1, 0xFFB1B9D9, Items.DEEPSLATE_BRICKS, "Masonry"),
-        ROTATED("Rotated deepslate", 2, 0xFF849BDF, Items.DEEPSLATE, "Rotated"),
-        OBSIDIAN("Obsidian", 1, 0xFFAF8BFF, Items.OBSIDIAN, "Obsidian"),
-        REDSTONE("Redstone parts", 2, 0xFFFF646F, Items.REDSTONE, "Redstone"),
-        DRIPSTONE("Dripstone farm", 6, 0xFFECA478, Items.POINTED_DRIPSTONE, "Dripstone"),
-        SHAFT("Dug shaft", 6, 0xFF5FD9BF, Items.LADDER, "Shaft"),
-        LIVE("Live Players", 15, 0xFF61ACFF, Items.PLAYER_HEAD, "Players");
+    /** What the menu switches on and off. */
+    public enum Group {
+        AREAS("Active areas", "Where someone likely stays", 0xFFA692FF, Items.RECOVERY_COMPASS),
+        PLAYERS("Players", "Players below the surface", 0xFF61ACFF, Items.PLAYER_HEAD),
+        STORAGE("Storage", "Chests, furnaces, redstone", 0xFFFFC555, Items.CHEST),
+        FARMS("Farms", "Tall plants, geodes, bees", 0xFF85E58A, Items.BAMBOO),
+        BUILDS("Builds", "Torches, shafts, obsidian", 0xFFFF8954, Items.DEEPSLATE_BRICKS),
+        HIDDEN("Hidden blocks", "Removed or hidden by server", 0xFFFF66D9, Items.GLASS);
 
-        public final String label, caption;
+        final String label, hint;
+        final int color;
         final Item icon;
-        final int weight, color;
 
-        Kind(String label, int weight, int color, Item icon, String caption) {
+        Group(String label, String hint, int color, Item icon) {
+            this.label = label;
+            this.hint = hint;
+            this.color = color;
             this.icon = icon;
-            this.caption = caption;
+        }
+    }
+
+    public enum Kind {
+        STORAGE(Group.STORAGE, "Storage", 2, Items.CHEST),
+        EQUIPMENT(Group.STORAGE, "Equipment", 6, Items.ENDER_CHEST),
+        MACHINE(Group.STORAGE, "Machines", 3, Items.HOPPER),
+        GROWTH(Group.FARMS, "Tall growth", 3, Items.BAMBOO),
+        AREA(Group.AREAS, "Active area", 1, Items.RECOVERY_COMPASS),
+        CRYSTAL(Group.FARMS, "Amethyst", 1, Items.AMETHYST_CLUSTER),
+        BEES(Group.FARMS, "Bees", 2, Items.BEEHIVE),
+        DISPLAY(Group.STORAGE, "Armor / frames", 2, Items.ARMOR_STAND),
+        LIGHT(Group.BUILDS, "Lighting", 1, Items.TORCH),
+        HIDDEN(Group.HIDDEN, "Hidden light", 6, Items.GLOWSTONE_DUST),
+        DEEPSLATE(Group.BUILDS, "Crafted deepslate", 1, Items.DEEPSLATE_BRICKS),
+        ROTATED(Group.BUILDS, "Rotated deepslate", 2, Items.DEEPSLATE),
+        OBSIDIAN(Group.BUILDS, "Obsidian", 1, Items.OBSIDIAN),
+        REDSTONE(Group.STORAGE, "Redstone parts", 2, Items.REDSTONE),
+        DRIPSTONE(Group.FARMS, "Dripstone farm", 6, Items.POINTED_DRIPSTONE),
+        SHAFT(Group.BUILDS, "Dug shaft", 6, Items.LADDER),
+        GHOST(Group.HIDDEN, "Removed blocks", 2, Items.GLASS),
+        LIVE(Group.PLAYERS, "Live Players", 15, Items.PLAYER_HEAD);
+
+        final Group group;
+        public final String label;
+        final Item icon;
+        final int weight;
+
+        Kind(Group group, String label, int weight, Item icon) {
+            this.group = group;
+            this.icon = icon;
             this.label = label;
             this.weight = weight;
-            this.color = color;
         }
     }
 
@@ -57,11 +88,19 @@ public final class BaseClues {
     }
 
     static final Kind[] KINDS = Kind.values();
+    static final Group[] GROUPS = Group.values();
     public record Marker(Kind kind, int count, BlockPos pos, AABB box, String player) {
         public String label() { return player == null ? kind.label : player; }
         public boolean live() { return kind == Kind.LIVE; }
         public int points() { return count * kind.weight; }
     }
+
+    /**
+     * What one chunk tells. {@code grown}/{@code growing} feed the area search; {@code mature}, {@code buds} and
+     * {@code budding} describe its part of a geode; {@code hidden} means the server sent nothing for Y -16 to 31.
+     */
+    public record Scan(int cx, int cz, List<Marker> clues, int grown, boolean growing,
+                       int mature, int buds, boolean budding, int cutLight, boolean hidden) {}
 
     private final int[] counts = new int[KINDS.length];
     private final BlockPos[] first = new BlockPos[KINDS.length];
@@ -71,7 +110,7 @@ public final class BaseClues {
         if (counts[index]++ == 0) first[index] = pos.immutable();
     }
 
-    public static List<List<Marker>> scan(LevelChunk chunk, boolean scanShafts, boolean scanLights) {
+    public static List<Scan> scan(LevelChunk chunk, boolean scanShafts, boolean scanLights, boolean scanCuts, boolean paletteOnly) {
         BaseClues clues = new BaseClues();
         for (var entity : chunk.getBlockEntities().values()) {
             BlockPos pos = entity.getBlockPos();
@@ -90,18 +129,43 @@ public final class BaseClues {
         var sections = chunk.getSections();
         var cursor = new BlockPos.MutableBlockPos();
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
+        int mature = 0, buds = 0, stuck = 0;
+        boolean budding = false, growing = false, listedBud = false, listedCluster = false, hidden = true;
         for (int i = 0; i < sections.length; i++) {
             var section = sections[i];
+            int sectionY = chunk.getSectionYFromSectionIndex(i);
+            if (sectionY >= -1 && sectionY <= 1) hidden &= section.hasOnlyAir();
+            if (paletteOnly && !section.hasOnlyAir()) {
+                listedBud = listedBud || section.maybeHas(BaseClues::bud);
+                listedCluster = listedCluster || section.maybeHas(st -> st.is(Blocks.AMETHYST_CLUSTER));
+            }
             if (section.hasOnlyAir() || !section.maybeHas(BaseClues::interesting)) continue;
             int y0 = chunk.getSectionYFromSectionIndex(i) << 4;
+            BlockState boring = null;
             for (int j = 0; j < 4096; j++) {
                 int x = j & 15, y = j >> 8, z = (j >> 4) & 15;
                 BlockState state = section.getBlockState(x, y, z);
+                // terrain comes in long runs of one block
+                if (state == boring) continue;
                 Block block = state.getBlock();
                 Kind kind = classify(state);
-                if (kind == null) continue;
-                if ((block == Blocks.CALCITE || block == Blocks.SMOOTH_BASALT) && y0 + y >= 40) continue; // geode shells only
+                if (kind == null) { boring = state; continue; }
                 cursor.set(x0 + x, y0 + y, z0 + z);
+                if (block == Blocks.BUDDING_AMETHYST) { budding = true; continue; }
+                if (block == Blocks.AMETHYST_CLUSTER) mature++;
+                if (bud(state)) {
+                    buds++;
+                    // only a bud on budding amethyst still grows
+                    var support = cursor.relative(state.getValue(AmethystClusterBlock.FACING).getOpposite());
+                    if (chunk.getLevel().getBlockState(support).is(Blocks.BUDDING_AMETHYST)) growing = true;
+                    else stuck++;
+                    continue;
+                }
+                if (kind == Kind.BEES) {
+                    // a wild nest only counts once bees had time to fill it; a crafted hive counts double
+                    if (block == Blocks.BEE_NEST && state.getValue(BeehiveBlock.HONEY_LEVEL) == 0) continue;
+                    if (block == Blocks.BEEHIVE) clues.hit(kind, cursor);
+                }
                 if (kind == Kind.GROWTH && !tallPlant(chunk, cursor, block)) continue;
                 if (kind == Kind.DRIPSTONE && !overCauldron(chunk, cursor)) continue;
                 clues.hit(kind, cursor);
@@ -111,13 +175,19 @@ public final class BaseClues {
         if (scanShafts) shafts(chunk, clues, cursor);
         if (scanLights) hiddenLights(chunk, clues, cursor);
 
+        int cutLight = scanCuts ? cutLight(chunk, cursor) : 0;
+
         List<Marker> markers = new ArrayList<>();
         for (Kind kind : KINDS) {
             int index = kind.ordinal();
             BlockPos pos = clues.first[index];
             if (pos != null) markers.add(new Marker(kind, clues.counts[index], pos, new AABB(pos), null));
         }
-        return markers.isEmpty() ? List.of() : List.of(markers);
+        // DonutSMP hides where the crystals are, but the palette still lists them
+        if (paletteOnly) growing = listedBud;
+        int grown = paletteOnly ? listedCluster ? 1 : 0 : mature + stuck;
+        return List.of(new Scan(chunk.getPos().getMinBlockX() >> 4, chunk.getPos().getMinBlockZ() >> 4, markers,
+            grown, growing, mature, buds, budding, cutLight, hidden));
     }
 
     private static void shafts(LevelChunk chunk, BaseClues clues, BlockPos.MutableBlockPos cursor) {
@@ -130,20 +200,30 @@ public final class BaseClues {
         for (int i = 0; i < sections.length; i++) {
             mayHoldShaft[i] = !sections[i].hasOnlyAir() && sections[i].maybeHas(st -> st.is(Blocks.AIR));
         }
+        int bottom = chunk.getMinY(), top = Math.min(40, chunk.getMaxY());
         for (int x = 1; x < 15; x++) {
             for (int z = 1; z < 15; z++) {
-                int run = 0;
-                for (int y = chunk.getMinY(); y <= Math.min(40, chunk.getMaxY()); y++) {
-                    if (!mayHoldShaft[chunk.getSectionIndex(y)]) { run = 0; continue; }
-                    boolean open = chunk.getBlockState(cursor.set(x0 + x, y, z0 + z)).is(Blocks.AIR)
-                        && wall(chunk, cursor.set(x0 + x - 1, y, z0 + z)) && wall(chunk, cursor.set(x0 + x + 1, y, z0 + z))
-                        && wall(chunk, cursor.set(x0 + x, y, z0 + z - 1)) && wall(chunk, cursor.set(x0 + x, y, z0 + z + 1));
-                    run = open ? run + 1 : 0;
-                    if (run == 8) clues.hit(Kind.SHAFT, cursor.set(x0 + x, y, z0 + z));
+                // any 8 blocks in a row cross one of these heights, so the rest is only read around a match
+                for (int y = bottom + 7; y <= top; y += 8) {
+                    if (!shaft(chunk, mayHoldShaft, cursor, x0 + x, y, z0 + z)) continue;
+                    int low = y, high = y;
+                    while (low > bottom && shaft(chunk, mayHoldShaft, cursor, x0 + x, low - 1, z0 + z)) low--;
+                    while (high < top && shaft(chunk, mayHoldShaft, cursor, x0 + x, high + 1, z0 + z)) high++;
+                    if (high - low >= 7) clues.hit(Kind.SHAFT, cursor.set(x0 + x, low + 7, z0 + z));
+                    y += high - y & ~7;
                 }
             }
         }
+    }
 
+    private static boolean shaft(LevelChunk chunk, boolean[] mayHoldShaft, BlockPos.MutableBlockPos cursor, int x, int y, int z) {
+        return mayHoldShaft[chunk.getSectionIndex(y)] && chunk.getBlockState(cursor.set(x, y, z)).is(Blocks.AIR)
+            && wall(chunk, cursor.set(x - 1, y, z)) && wall(chunk, cursor.set(x + 1, y, z))
+            && wall(chunk, cursor.set(x, y, z - 1)) && wall(chunk, cursor.set(x, y, z + 1));
+    }
+
+    private static boolean bud(BlockState state) {
+        return state.is(Blocks.SMALL_AMETHYST_BUD) || state.is(Blocks.MEDIUM_AMETHYST_BUD) || state.is(Blocks.LARGE_AMETHYST_BUD);
     }
 
     private static boolean interesting(BlockState state) { return classify(state) != null; }
@@ -152,13 +232,12 @@ public final class BaseClues {
         Block b = state.getBlock();
         if (b == Blocks.CRAFTING_TABLE || b == Blocks.REPEATER || b == Blocks.COMPARATOR
                 || b == Blocks.PISTON || b == Blocks.STICKY_PISTON || b == Blocks.OBSERVER
-                || b == Blocks.REDSTONE_WIRE || b == Blocks.BEEHIVE) return Kind.MACHINE;
+                || b == Blocks.REDSTONE_WIRE) return Kind.MACHINE;
+        if (b == Blocks.BEEHIVE || b == Blocks.BEE_NEST) return Kind.BEES;
         if (b == Blocks.TORCH || b == Blocks.WALL_TORCH || b == Blocks.LANTERN
                 || b == Blocks.SOUL_LANTERN || b == Blocks.SOUL_TORCH || b == Blocks.SOUL_WALL_TORCH
                 || b == Blocks.SEA_LANTERN || b == Blocks.JACK_O_LANTERN) return Kind.LIGHT;
-        if (b == Blocks.AMETHYST_CLUSTER || b == Blocks.LARGE_AMETHYST_BUD || b == Blocks.MEDIUM_AMETHYST_BUD
-                || b == Blocks.SMALL_AMETHYST_BUD || b == Blocks.BUDDING_AMETHYST || b == Blocks.AMETHYST_BLOCK
-                || b == Blocks.CALCITE || b == Blocks.SMOOTH_BASALT) return Kind.CRYSTAL;
+        if (b == Blocks.AMETHYST_CLUSTER || b == Blocks.BUDDING_AMETHYST || bud(state)) return Kind.CRYSTAL;
         if (b == Blocks.BAMBOO || b == Blocks.KELP || b == Blocks.CAVE_VINES || b == Blocks.VINE) return Kind.GROWTH;
         if (b == Blocks.OBSIDIAN) return Kind.OBSIDIAN;
         // natural deepslate is always upright
@@ -168,6 +247,13 @@ public final class BaseClues {
                 || b == Blocks.REDSTONE_LAMP || b == Blocks.LEVER || b == Blocks.TARGET
                 || b == Blocks.DAYLIGHT_DETECTOR) return Kind.REDSTONE;
         return CRAFTED_DEEPSLATE.contains(b) ? Kind.DEEPSLATE : null;
+    }
+
+    /** Blocks worth reporting from {@link dev.pitufos.client.render.PaletteGhosts}: player-made, rarely left behind by terrain. */
+    static boolean ghostClue(Block block) {
+        if (block instanceof BaseEntityBlock) return true;
+        Kind kind = classify(block.defaultBlockState());
+        return kind == Kind.MACHINE || kind == Kind.LIGHT || kind == Kind.REDSTONE || kind == Kind.DEEPSLATE;
     }
 
     private static boolean overCauldron(LevelChunk chunk, BlockPos.MutableBlockPos cursor) {
@@ -200,19 +286,70 @@ public final class BaseClues {
     private static void hiddenLights(LevelChunk chunk, BaseClues clues, BlockPos.MutableBlockPos cursor) {
         var level = chunk.getLevel();
         int cx = chunk.getPos().getMinBlockX() >> 4, cz = chunk.getPos().getMinBlockZ() >> 4;
-        // light read from a missing neighbour chunk is 0 and would fake a source on the border
-        if (!level.hasChunk(cx - 1, cz) || !level.hasChunk(cx + 1, cz) || !level.hasChunk(cx, cz - 1) || !level.hasChunk(cx, cz + 1)) return;
+        if (!lightReady(level, cx, cz)) return;
         var near = new BlockPos.MutableBlockPos();
-        for (int y = level.getMinY(); y < 0; y++) for (int z = cz << 4; z < (cz << 4) + 16; z++) for (int x = cx << 4; x < (cx << 4) + 16; x++) {
-            int light = level.getBrightness(LightLayer.BLOCK, cursor.set(x, y, z));
-            if (light < 1 || light > 5 || chunk.getBlockState(cursor).getLightEmission() > 0) continue;
-            boolean source = true;
-            for (Direction d : Direction.values()) {
-                if (level.getBrightness(LightLayer.BLOCK, near.setWithOffset(cursor, d)) > light) { source = false; break; }
+        var blockLight = level.getLightEngine().getLayerListener(LightLayer.BLOCK);
+        for (int sectionY = level.getMinY() >> 4; sectionY < 0; sectionY++) {
+            var layer = blockLight.getDataLayerData(SectionPos.of(cx, sectionY, cz));
+            // most underground sections have no block light at all
+            if (layer == null || layer.isEmpty()) continue;
+            for (int i = 0; i < 4096; i++) {
+                int x = i & 15, y = i >> 8, z = (i >> 4) & 15, light = layer.get(x, y, z);
+                if (light < 1 || light > 5) continue;
+                cursor.set((cx << 4) + x, (sectionY << 4) + y, (cz << 4) + z);
+                if (chunk.getBlockState(cursor).getLightEmission() > 0) continue;
+                boolean source = true;
+                for (Direction d : Direction.values()) {
+                    if (blockLight.getLightValue(near.setWithOffset(cursor, d)) > light) { source = false; break; }
+                }
+                if (source) clues.hit(Kind.HIDDEN, cursor);
             }
-            if (source) clues.hit(Kind.HIDDEN, cursor);
         }
     }
+
+    /** Light from a neighbour that is missing or still queued reads as 0 and would fake a find on the border. */
+    private static boolean lightReady(Level level, int cx, int cz) {
+        var engine = level.getLightEngine();
+        for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++)
+            if (!level.hasChunk(x, z) || !engine.lightOnInColumn(SectionPos.getZeroNode(x, z))) return false;
+        return !engine.hasLightWork();
+    }
+
+    /**
+     * Light loses one level per block, so open space at 4 always has open neighbours at 3 or more. A neighbour at 0
+     * means the server cut the light off, usually around crystals it hides. Counts those cells from Y -58 to 30.
+     */
+    private static int cutLight(LevelChunk chunk, BlockPos.MutableBlockPos cursor) {
+        var level = chunk.getLevel();
+        int cx = chunk.getPos().getMinBlockX() >> 4, cz = chunk.getPos().getMinBlockZ() >> 4, found = 0;
+        if (!lightReady(level, cx, cz)) return 0;
+        var light = level.getLightEngine().getLayerListener(LightLayer.BLOCK);
+        var dark = new BlockPos.MutableBlockPos();
+        for (int sectionY = -4; sectionY <= 1; sectionY++) {
+            var layer = light.getDataLayerData(SectionPos.of(cx, sectionY, cz));
+            if (layer == null || layer.isEmpty()) continue;
+            for (int i = 0; i < 4096; i++) {
+                int x = i & 15, y = i >> 8, z = (i >> 4) & 15, worldY = (sectionY << 4) + y;
+                if (worldY < -58 || worldY > 30 || layer.get(x, y, z) != 4) continue;
+                cursor.set((cx << 4) + x, worldY, (cz << 4) + z);
+                if (!open(chunk.getBlockState(cursor))) continue;
+                for (Direction d : Direction.values()) {
+                    dark.setWithOffset(cursor, d);
+                    if (light.getLightValue(dark) != 0 || !open(level.getBlockState(dark)) || nextToBright(light, dark)) continue;
+                    found++;
+                    break;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static boolean nextToBright(LayerLightEventListener light, BlockPos pos) {
+        for (Direction d : Direction.values()) if (light.getLightValue(pos.relative(d)) > 4) return true;
+        return false;
+    }
+
+    private static boolean open(BlockState state) { return state.isAir() || state.is(Blocks.AMETHYST_CLUSTER); }
 
     // Count each uninterrupted column once, including columns that cross section boundaries.
     private static boolean tallPlant(LevelChunk chunk, BlockPos.MutableBlockPos cursor, Block tip) {

@@ -4,6 +4,7 @@ import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.setting.BoolSetting;
+import dev.pitufos.client.setting.HeaderSetting;
 import dev.pitufos.client.setting.ModeSetting;
 import dev.pitufos.client.setting.NumberSetting;
 import java.util.UUID;
@@ -15,12 +16,14 @@ public final class Fly extends Module {
     private static final float VANILLA_SPEED = 0.05f;
     private static final int DOUBLE_TAP_TICKS = 7; // same window as creative
 
+    private final HeaderSetting hFlight = add(new HeaderSetting("Flight"));
     private final ModeSetting mode = add(new ModeSetting("Mode", "Vanilla", "Vanilla", "3D", "Creative", "Jetpack", "Glide")
         .desc("Vanilla: creative-style. 3D: fly where you look. Creative: double-tap jump. Jetpack: hold jump. Glide: slow fall."));
     private final NumberSetting speed = add(new NumberSetting("Speed", 1, 0.5, 10, 0.5).suffix("x")
         .desc("Flight speed. Sprinting doubles it, as in creative.").visibleWhen(this::hovering));
     private final NumberSetting vertical = add(new NumberSetting("Vertical Speed", 1, 0.5, 10, 0.5).suffix("x")
         .desc("Speed going up and down.").visibleWhen(this::hovering));
+    private final HeaderSetting hControl = add(new HeaderSetting("Controls").visibleWhen(this::hovering));
     private final BoolSetting noInertia = add(new BoolSetting("No Inertia", false).desc("Stop as soon as the keys are released.")
         .visibleWhen(() -> mode.is("Vanilla")));
     private final BoolSetting doubleJump = add(new BoolSetting("Double Jump Toggle", true)
@@ -48,7 +51,7 @@ public final class Fly extends Module {
     private volatile UUID localFlyer;
 
     public Fly() {
-        super("Fly", "Flight with several modes. Jump to rise, sneak to descend.", Category.MOVEMENT, "Flight");
+        super("Fly", "Flight with several modes. Jump to rise, sneak to descend.", Category.MOVEMENT, "Air");
         Layers.onRelease(Layers.Layer.WORLD, this::release);
         // Only the hosted player needs fall tracking on the integrated server.
         // Never grant or persist a flight permission in the world save.

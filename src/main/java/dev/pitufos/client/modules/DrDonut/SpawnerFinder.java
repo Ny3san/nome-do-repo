@@ -6,6 +6,7 @@ import dev.pitufos.client.render.Colors;
 import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.render.ChunkScan;
 import dev.pitufos.client.render.EspDraw;
+import dev.pitufos.client.render.PaletteGhosts;
 import dev.pitufos.client.render.TargetRenderer;
 import dev.pitufos.client.render.TargetSet;
 import dev.pitufos.client.setting.*;
@@ -14,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
@@ -29,27 +31,29 @@ import net.minecraft.world.level.chunk.LevelChunk;
 public class SpawnerFinder extends Module {
     private record Target(BlockPos pos, AABB box, boolean trial, double cx, double cy, double cz) {}
 
+    private final HeaderSetting hTargets = add(new HeaderSetting("Targets"));
+    private final BoolSetting trial = add(new BoolSetting("Trial Spawners", false).desc("Also highlight trial spawners."));
+    private final BoolSetting ghosts = add(new BoolSetting("Removed / Hidden", true).desc("Also mark the 16x16x16 area whose block palette still lists a spawner that is not visible there: removed, or hidden by the server."));
+    private final BoolSetting notify = add(new BoolSetting("Chat Notify", true).desc("Print coordinates in chat when a new spawner is found."));
+    private final HeaderSetting hDisplay = add(new HeaderSetting("Display"));
     private final ModeSetting style = add(new ModeSetting("Style", "Both", EspDraw.STYLES).desc("Outline, filled box or both."));
     private final NumberSetting lineWidth = add(new NumberSetting("Line Width", 2.5, 0.5, 8.0, 0.5));
     private final NumberSetting fillAlpha = add(new NumberSetting("Fill Opacity", 0.3, 0.02, 1.0, 0.01));
     private final NumberSetting range = add(new NumberSetting("Range", 128, 16, 512, 8).suffix("m"));
     private final BoolSetting walls = add(new BoolSetting("Through Walls", true));
     private final BoolSetting fade = add(new BoolSetting("Distance Fade", false));
-    private final BoolSetting trial = add(new BoolSetting("Trial Spawners", false).desc("Also highlight trial spawners."));
-    private final BoolSetting notify = add(new BoolSetting("Chat Notify", true).desc("Print coordinates in chat when a new spawner is found."));
-
+    private final HeaderSetting hLines = add(new HeaderSetting("Lines"));
+    private final BoolSetting tracers = add(new BoolSetting("Tracers", false));
+    private final BoolSetting tracerSame = add(new BoolSetting("Tracer Uses Outline Color", true));
+    private final ColorSetting tracerColor = add(new ColorSetting("Tracer Color", "#FFFFFFC8"));
+    private final BoolSetting beam = add(new BoolSetting("Sky Beam", false).desc("Vertical line above each spawner so it is easy to spot from afar."));
+    private final NumberSetting beamHeight = add(new NumberSetting("Beam Height", 64, 8, 320, 8).suffix("m"));
+    private final ColorSetting beamColor = add(new ColorSetting("Beam Color", "#28FF78B4"));
     private final HeaderSetting hColors = add(new HeaderSetting("Colors"));
     private final ColorSetting outlineColor = add(new ColorSetting("Outline Color", "#28FF78"));
     private final BoolSetting sameFill = add(new BoolSetting("Fill Matches Outline", true));
     private final ColorSetting fillColor = add(new ColorSetting("Fill Color", "#28FF78"));
     private final ColorSetting trialColor = add(new ColorSetting("Trial Spawner Color", "#FFBE28"));
-    private final HeaderSetting hExtra = add(new HeaderSetting("Extras"));
-    private final BoolSetting beam = add(new BoolSetting("Sky Beam", false).desc("Vertical line above each spawner so it is easy to spot from afar."));
-    private final NumberSetting beamHeight = add(new NumberSetting("Beam Height", 64, 8, 320, 8).suffix("m"));
-    private final ColorSetting beamColor = add(new ColorSetting("Beam Color", "#28FF78B4"));
-    private final BoolSetting tracers = add(new BoolSetting("Tracers", false));
-    private final BoolSetting tracerSame = add(new BoolSetting("Tracer Uses Outline Color", true));
-    private final ColorSetting tracerColor = add(new ColorSetting("Tracer Color", "#FFFFFFC8"));
 
     private final TargetSet set = new TargetSet();
     private final TargetRenderer.Style rs = new TargetRenderer.Style();
@@ -59,7 +63,7 @@ public class SpawnerFinder extends Module {
     private final ChunkScan<Target> scanner = new ChunkScan<>(this::scanChunk);
 
     public SpawnerFinder() {
-        super("SpawnerFinder", "Highlights mob spawners so you can find dungeons and farms.", Category.DRDONUT, "Exploration");
+        super("SpawnerFinder", "Highlights mob spawners so you can find dungeons and farms.", Category.DRDONUT, "Spawners");
         fillAlpha.visibleWhen(() -> !style.is("Outline"));
         sameFill.visibleWhen(() -> !style.is("Outline"));
         fillColor.visibleWhen(() -> !style.is("Outline") && !sameFill.on());
@@ -103,6 +107,11 @@ public class SpawnerFinder extends Module {
             long key = (((long) (t.pos.getX() >> 4)) << 33) | ((t.pos.getZ() >> 4 & 0xFFFFFFFFL) << 1) | type;
             set.add(t.box, traced.add(key) ? type : type + 2, 0);
         }
+        // types 2 and 3: same colours, no tracer
+        if (ghosts.on()) PaletteGhosts.forEach(mc.level, mc.player.blockPosition().getX() >> 4, mc.player.blockPosition().getZ() >> 4, radius, (chunk, section) -> {
+            if (section.blocks().contains(Blocks.SPAWNER)) set.add(section.box(), 2, 0);
+            if (section.blocks().contains(Blocks.TRIAL_SPAWNER)) set.add(section.box(), 3, 0);
+        });
     }
 
     private List<Target> scanChunk(LevelChunk wc) {

@@ -55,3 +55,21 @@ java {
     sourceCompatibility = JavaVersion.VERSION_25
     targetCompatibility = JavaVersion.VERSION_25
 }
+
+// Plain asserts, no test library: src/test/java never ends up in the JAR.
+tasks.register('selfCheck', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.pitufos.client.config.SelfCheck'
+}
+tasks.named('test') { enabled = false }
+tasks.named('check') { dependsOn 'selfCheck' }
+
+// Combat modules in a real game with a second player: ./gradlew runClientGameTest (opens a game window, own world).
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'pitufosclient-gametest'
+        enableGameTests = false
+        eula = false
+    }
+}

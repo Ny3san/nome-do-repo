@@ -1,0 +1,138 @@
+// Extra build of the client for Minecraft 1.21.11. The code lives in ../src (26.2): portSources copies it with the
+// names of 1.21.11, and a file in src/ here replaces the one with the same path there.
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.20.2'
+}
+
+def main = new Properties()
+file('../gradle.properties').withInputStream { main.load(it) }
+
+version = "${main.mod_version}+mc${project.minecraft_version}"
+group = main.maven_group
+
+base {
+    archivesName = main.archives_base_name
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${main.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/pitufosclient.accesswidener')
+}
+
+// 26.2 -> 1.21.11, applied line by line in this order
+def renames = [
+    // Fabric API
+    [/net\.fabricmc\.fabric\.api\.client\.rendering\.v1\.level\.LevelRender/, 'net.fabricmc.fabric.api.client.rendering.v1.world.WorldRender'],
+    [/\bLevelRenderContext\b/, 'WorldRenderContext'],
+    [/\bLevelRenderEvents\.COLLECT_SUBMITS\b/, 'WorldRenderEvents.BEFORE_ENTITIES'],
+    [/\bctx\.poseStack\(\)/, 'ctx.matrices()'],
+    [/net\.fabricmc\.fabric\.api\.client\.keymapping\.v1\.KeyMappingHelper/, 'net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper'],
+    [/\bKeyMappingHelper\.registerKeyMapping\b/, 'KeyBindingHelper.registerKeyBinding'],
+    [/\bKeyMappingHelper\b/, 'KeyBindingHelper'],
+    [/\bClientCommands\b/, 'ClientCommandManager'],
+    [/\bScreenEvents\.afterExtract\b/, 'ScreenEvents.afterRender'],
+    // GUI
+    [/net\.minecraft\.client\.renderer\.state\.gui\./, 'net.minecraft.client.gui.render.state.'],
+    [/\baddGuiElement\(/, 'submitGuiElement('],
+    [/\bGuiGraphicsExtractor\b/, 'GuiGraphics'],
+    [/\bextractRenderState\((GuiGraphics |c,)/, 'render($1'],
+    [/\bc\.text\(font,/, 'c.drawString(font,'],
+    [/\bc\.item\(/, 'c.renderItem('],
+    [/\.fakeItem\(/, '.renderFakeItem('],
+    [/\bgui\.outline\(/, 'gui.renderOutline('],
+    [/\bgui\.screen\(\)/, 'screen'],
+    [/\bgui\.setScreen\(/, 'setScreen('],
+    [/\bgui\.overlay\(\)/, 'getOverlay()'],
+    [/\bgui\.hud\b/, 'gui'],
+    [/\baddClientSystemMessage\(/, 'addMessage('],
+    [/\bmc\.player\.sendSystemMessage\(/, 'mc.gui.getChat().addMessage('],
+    [/\bmc\.player\.sendOverlayMessage\((.*)\);$/, 'mc.gui.setOverlayMessage($1, false);'],
+    // game
+    [/\bContainerInput\b/, 'ClickType'],
+    [/\bhandleContainerInput\b/, 'handleInventoryMouseClick'],
+    [/.*@Invoker\("pick"\).*/, ''],
+    [/\(\(MinecraftAccessor\) mc\)\.pitufos[$]pick\(/, 'mc.gameRenderer.pick('],
+    [/loadTracker\.getPlayerCompiledSectionCallback\(\) != null/, 'loadTracker.clientState instanceof net.minecraft.client.multiplayer.LevelLoadTracker.WaitingForPlayerChunk'],
+    // rendering; depth is not reversed in 1.21.11
+    [/\bgameRenderer\.mainCamera\(\)/, 'gameRenderer.getMainCamera()'],
+    [/\b(c|camera)\.getFov\(\)/, 'net.minecraft.client.Minecraft.getInstance().gameRenderer.getFov($1, $1.getPartialTickTime(), true)'],
+    [/^import com\.mojang\.blaze3d\.pipeline\.DepthStencilState;/, ''],
+    [/\.withDepthStencilState\(new DepthStencilState\(depth, false\)\)/, '.withDepthTestFunction(depth).withDepthWrite(false)'],
+    [/\bCompareOp\.ALWAYS_PASS\b/, 'DepthTestFunction.NO_DEPTH_TEST'],
+    [/\bCompareOp\.GREATER_THAN_OR_EQUAL\b/, 'DepthTestFunction.LEQUAL_DEPTH_TEST'],
+    [/\bCompareOp\b/, 'DepthTestFunction'],
+    [/\bDefaultVertexFormat\.POSITION_COLOR_NORMAL_LINE_WIDTH\b/, 'ThroughWalls.LINE_FORMAT'],
+    [/\bbuilder\(RenderPipelines\.LINES_SNIPPET\)/, 'builder(RenderPipelines.LINES_SNIPPET).withVertexFormat(ThroughWalls.LINE_FORMAT, VertexFormat.Mode.LINES)'],
+    [/\bcom\.mojang\.blaze3d\.PrimitiveTopology\b/, 'com.mojang.blaze3d.vertex.VertexFormat.Mode'],
+    [/\bPrimitiveTopology\b/, 'Mode'],
+    [/\bprimitiveTopology\b/, 'mode'],
+    // mixin targets
+    [/net\.minecraft\.client\.gui\.Hud\b/, 'net.minecraft.client.gui.Gui'],
+    [/net\/minecraft\/client\/gui\/Hud\b/, 'net/minecraft/client/gui/Gui'],
+    [/\bHud\.class\b/, 'Gui.class'],
+    [/\bclient([.\/])multiplayer[.\/]chat[.\/]GuiMessage\b/, 'client$1GuiMessage'],
+    [/"lambda[$]displayScoreboardSidebar[$]1"/, '"method_55439"'],
+    [/"extract(ScoreboardSidebar|Title|SelectedItemName|PortalOverlay|ConfusionOverlay|OverlayMessage|TransparentBackground|MenuBackground)\b/, '"render$1'],
+    [/(@ModifyExpressionValue|@WrapWithCondition)\(method = "extractRenderState"/, '$1(method = "render"'],
+    [/"itemDecorations\(/, '"renderItemDecorations('],
+    [/"submitHandsWithItems"/, '"renderHandsWithItems"'],
+    [/"submitFire"/, '"renderFire"'],
+    [/\bDebugEntryLookingAt\b/, 'DebugEntryLookingAtBlock'],
+    [/method = "addMessage"/, 'method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V"'],
+    [/\bboolean global, /, ''],
+    [/!global && /, '!(((BlockEntityRenderDispatcher) (Object) this).getRenderer(blockEntity) instanceof net.minecraft.client.renderer.blockentity.BlockEntityRenderer<?, ?> r && r.shouldRenderOffScreen()) && '],
+]
+
+def ownSources = fileTree('src/main/java')
+def portSources = tasks.register('portSources', Sync) {
+    from '../src/main/java'
+    into layout.buildDirectory.dir('ported')
+    def own = [] as Set
+    ownSources.visit { if (!it.directory) own << it.relativePath.pathString }
+    exclude { own.contains(it.relativePath.pathString) }
+    filteringCharset = 'UTF-8'
+    inputs.property 'renames', renames.toString()
+    inputs.property 'own', own
+    filter { line -> renames.inject(line) { l, r -> l.replaceAll(r[0], r[1]) } }
+}
+
+sourceSets.main {
+    java.srcDir portSources
+    resources.srcDir '../src/main/resources'
+}
+
+tasks.register('buildNative', Exec) {
+    workingDir '../native'
+    commandLine 'cargo', 'build', '--release'
+    inputs.files(fileTree('../native/src'), file('../native/Cargo.toml'))
+    outputs.file '../native/target/release/pitufos_native.dll'
+}
+
+processResources {
+    dependsOn 'buildNative'
+    from('../native/target/release') {
+        include 'pitufos_native.dll'
+        into 'natives'
+    }
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': inputs.properties.version
+        filter { it.replace('"~26.2"', '"1.21.11"').replace('">=25"', '">=21"')
+            .replace('"environment":', '"accessWidener": "pitufosclient.accesswidener",\n  "environment":') }
+    }
+    filesMatching('pitufosclient.mixins.json') {
+        filter { it.replace('JAVA_25', 'JAVA_21').replace('"client": [', '"client": ["LightTextureMixin", ') }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    it.options.encoding = 'UTF-8'
+    it.options.compilerArgs += ['-Xmaxerrs', '1000']
+}

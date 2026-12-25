@@ -2,6 +2,15 @@
   "required": true,
   "package": "dev.pitufos.client.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["CameraMixin", "MouseHandlerMixin", "ContainerScreenAccessor", "RenderPipelinesAccessor", "GameRendererMixin", "EntityRendererMixin", "LevelExtractorMixin"],
+  "client": ["CameraMixin", "MouseHandlerMixin", "ContainerScreenAccessor", "RenderPipelinesAccessor", "GameRendererMixin", "EntityRendererMixin", "LevelExtractorMixin", "LevelChunkMixin",
+    "ScreenEffectRendererMixin", "ParticleEngineMixin", "ScreenMixin", "WeatherEffectRendererMixin", "ClientLevelMixin",
+    "LevelLoadingScreenMixin", "HudMixin", "MultiPlayerGameModeMixin",
+    "MinecraftMixin", "LocalPlayerMixin", "PlayerMixin", "KeyboardInputMixin", "MinecraftAccessor",
+    "ClientLevelAccessor", "EntityAccessor", "LivingEntityAccessor", "LivingEntityRendererAccessor", "ClientPacketListenerMixin",
+    "LivingEntityMixin", "InterpolationHandlerMixin",
+    "ItemInHandRendererMixin", "TextureAtlasMixin", "ItemStackMixin", "ItemClusterRenderStateMixin",
+    "BlockEntityRenderDispatcherMixin", "ItemModelResolverMixin", "DirectoryListerMixin", "EquipmentLayerRendererMixin", "PlayerInfoMixin", "AbstractClientPlayerMixin", "PlayerTabOverlayMixin", "ChatComponentMixin",
+    "GuiMessageMixin", "MobEffectFogEnvironmentMixin", "GuiGraphicsExtractorMixin", "GuiGraphicsExtractorAccessor",
+    "DebugScreenOverlayMixin", "BossHealthOverlayMixin", "DisconnectedScreenMixin", "DeathScreenMixin", "ServerAddressFieldMixin", "BufferBuilderMixin"],
   "injectors": { "defaultRequire": 1 }
 }

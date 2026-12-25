@@ -79,8 +79,11 @@ TIPOS DE CONFIGURACAO
     new BoolSetting("Nome", true)                              -> liga/desliga; leitura: .on()
     new NumberSetting("Nome", 1.0, min, max, passo)            -> slider; leitura: .dbl(), .flt(), .intValue()
     new NumberSetting("Nome", 64, 8, 320, 8).suffix("m")       -> slider com unidade no fim
+    new RangeSetting("Nome", 78, 150, 0, 300).suffix(" ms")    -> slider com minimo e maximo; sorteio: .roll()
     new ModeSetting("Nome", "Opcao", new String[]{"A","B"})    -> lista; leitura: .get(), .is("A")
     new ColorSetting("Nome", "#RRGGBB")                        -> cor em hex; "#RRGGBBAA" inclui alpha; leitura: .argb()
+    new TextSetting("Nome", "padrao", 32)                      -> texto; leitura: .get()
+    new KeybindSetting("Nome", -1, this, this::acao)           -> tecla extra do modulo (-1 = sem tecla)
     new HeaderSetting("Titulo")                                -> so um cabecalho visual
 
 Extras (encadeados depois do construtor):

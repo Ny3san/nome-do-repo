@@ -1,6 +1,8 @@
 package dev.pitufos.client.module;
 
 import com.google.gson.JsonObject;
+import dev.pitufos.client.setting.KeybindSetting;
+import dev.pitufos.client.setting.HeaderSetting;
 import dev.pitufos.client.setting.Setting;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,9 +17,9 @@ public abstract class Module {
     public final String displayName;
     public final String description;
     public final Category category;
-    /** Section title shown in the list (e.g. "Crystal", "Sword"). */
+    /** Section title shown in the list (a key of {@code ClickGuiScreen.GROUPS}). */
     public final String group;
-    public int bind = -1; // GLFW keycode, -1 = none
+    public final KeybindSetting bind;
     private boolean enabled;
     public final List<Setting<?>> settings = new ArrayList<>();
 
@@ -27,6 +29,7 @@ public abstract class Module {
         this.description = description;
         this.category = category;
         this.group = group;
+        this.bind = new KeybindSetting("Bind", -1, this, this::onKeybind);
     }
 
     protected <S extends Setting<?>> S add(S s) { settings.add(s); return s; }
@@ -41,20 +44,29 @@ public abstract class Module {
 
     public void toggle() { setEnabled(!enabled); }
 
+    public boolean bindDown() { return bind.isDown(); }
+
     public void onEnable() {}
     public void onDisable() {}
     public void onTick() {}
+    /** Start of the client tick, before vanilla reads clicks and picks the crosshair target. */
+    public void onPreTick() {}
+    /** The module's bind was pressed. Runs even while the module is disabled. */
+    public void onKeybind() { toggle(); }
     public void onRender3d(LevelRenderContext ctx) {}
 
     /** Height of the picture above this module's settings; 0 = none. */
-    public int previewHeight() { return 0; }
-    public void drawPreview(GuiGraphicsExtractor gui, int x, int y, int width) {}
+    public int previewHeight(HeaderSetting page) { return 0; }
+    public void drawPreview(GuiGraphicsExtractor gui, int x, int y, int width, int mouseX, int mouseY) {}
     /** A click inside the preview, relative to its top-left corner. */
     public void previewClick(int mouseX, int mouseY, int width) {}
 
+    /** Name of this module's entry in the config file. */
+    public String configKey() { return name; }
+
     public void save(JsonObject o) {
         o.addProperty("enabled", enabled);
-        o.addProperty("bind", bind);
+        o.add("bind", bind.save());
         JsonObject s = new JsonObject();
         for (Setting<?> st : settings) {
             var el = st.save();
@@ -64,7 +76,7 @@ public abstract class Module {
     }
 
     public void load(JsonObject o) {
-        if (o.has("bind")) bind = o.get("bind").getAsInt();
+        bind.load(o.get("bind"));
         if (o.has("settings") && o.get("settings").isJsonObject()) {
             JsonObject s = o.getAsJsonObject("settings");
             for (Setting<?> st : settings) if (s.has(st.name)) st.load(s.get(st.name));

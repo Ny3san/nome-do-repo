@@ -67,6 +67,7 @@ public final class DiscordAvatar {
     public static boolean draw(GuiGraphicsExtractor c, int x, int y, int size) {
         if (stale) { stale = false; release(); }
         if (w == 0 && !load()) return false;
+        MenuBatch.flush(c);
         c.blit(RenderPipelines.GUI_TEXTURED, ID, x, y, 0, 0, size, size, w, h, w, h);
         return true;
     }

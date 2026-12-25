@@ -3,7 +3,7 @@
   "id": "pitufosclient",
   "version": "${version}",
   "name": "Los Pitufos",
-  "description": "Los Pitufos with ClickGUI, StorageESP, SpawnerFinder, AutoMace, Base Finder, Fullbright, Freecam and Fly.",
+  "description": "ClickGUI client with ESP, finders, combat and movement modules, config profiles and a streamer mode.",
   "mixins": ["pitufosclient.mixins.json"],
   "authors": ["Pitufos"],
   "license": "MIT",

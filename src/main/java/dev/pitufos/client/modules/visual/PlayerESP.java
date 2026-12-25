@@ -6,6 +6,7 @@ import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.modules.misc.AntiBot;
+import dev.pitufos.client.modules.misc.StreamerMode;
 import dev.pitufos.client.render.*;
 import dev.pitufos.client.setting.*;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -15,41 +16,49 @@ import dev.pitufos.client.gui.PlayerOverlay;
 import dev.pitufos.client.gui.UiAtlas;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerSkinWidget;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 public final class PlayerESP extends Module {
     private static PlayerESP instance;
 
+    private final HeaderSetting hStyle = add(new HeaderSetting("Style"));
     private final NumberSetting range = add(new NumberSetting("Range", 64, 8, 512, 4).suffix("m")
             .desc("Maximum camera distance. Only players loaded by the client can appear."));
-    private final ModeSetting shape = add(new ModeSetting("Mode", "Corners", "Box", "Corners", "Shader")
-            .desc("Box: 3D box. Corners: flat brackets facing you. Shader: vanilla glow outline."));
+    private final ModeSetting shape = add(new ModeSetting("Mode", "Corners", "Box", "2D", "Corners", "Skeleton", "Shader")
+            .desc("Box: 3D box. 2D: flat frame facing you. Corners: flat brackets. Skeleton: the bones in their pose. Shader: vanilla glow outline."));
+    private final ModeSetting style = add(new ModeSetting("Style", "Outline", EspDraw.STYLES));
+    private final NumberSetting width = add(new NumberSetting("Line Width", 2, 0.5, 8, 0.5));
+
+    private final HeaderSetting hColors = add(new HeaderSetting("Colors"));
     private final ModeSetting mode = add(new ModeSetting("Color Mode", "Custom", "Custom", "Health", "Distance")
-            .desc("Health and distance use a red-to-green gradient. Friends and teammates keep their colors."));
+            .desc("Health and distance use a red-to-green gradient. Teammates and friends keep their color."));
     private final ColorSetting playerColor = add(new ColorSetting("Player Color", "#56F88B"));
+    private final ColorSetting teamColor = add(new ColorSetting("Team Color", "#67F893"));
+    private final ColorSetting friendColor = add(new ColorSetting("Friend Color", "#4DB8FF"));
+    private final BoolSetting sameFill = add(new BoolSetting("Fill Matches Outline", true));
+    private final ColorSetting fillColor = add(new ColorSetting("Custom Fill", "#FFFFFF"));
+
+    private final HeaderSetting hOverlay = add(new HeaderSetting("Overlay"));
     private final BoolSetting names = add(new BoolSetting("Name Tag", true));
     private final BoolSetting meters = add(new BoolSetting("Distance", true));
     private final BoolSetting healthBar = add(new BoolSetting("Health Bar", true));
     private final NumberSetting labelScale = add(new NumberSetting("Overlay Size", 1.15, 0.75, 1.75, 0.05).suffix("x"));
-    private final ModeSetting style = add(new ModeSetting("Style", "Outline", EspDraw.STYLES));
-    private final NumberSetting width = add(new NumberSetting("Line Width", 2, 0.5, 8, 0.5));
     private final NumberSetting barWidth = add(new NumberSetting("Health Width", 5, 3, 9, 1));
-    private final NumberSetting opacity = add(new NumberSetting("Fill Opacity", 0.18, 0.01, 1, 0.01));
     private final NumberSetting padding = add(new NumberSetting("Box Padding", 0.05, 0, 0.5, 0.01).suffix("m"));
+    private final NumberSetting opacity = add(new NumberSetting("Fill Opacity", 0.18, 0.01, 1, 0.01));
+
+    private final HeaderSetting hPlayers = add(new HeaderSetting("Players"));
     private final BoolSetting walls = add(new BoolSetting("Through Walls", true));
     private final BoolSetting fade = add(new BoolSetting("Distance Fade", false));
-
-    private final BoolSetting friends = add(new BoolSetting("Friends", true));
     private final BoolSetting team = add(new BoolSetting("Teammates", true));
+    private final BoolSetting friends = add(new BoolSetting("Friends", true)
+            .desc("Players in your Friends list, with their nickname."));
     private final BoolSetting invisible = add(new BoolSetting("Invisible Players", true));
     private final BoolSetting spectators = add(new BoolSetting("Spectators", false));
 
-    private final ColorSetting friendColor = add(new ColorSetting("Friend Color", "#42E5FF"));
-    private final ColorSetting teamColor = add(new ColorSetting("Team Color", "#67F893"));
-    private final BoolSetting sameFill = add(new BoolSetting("Fill Matches Outline", true));
-    private final ColorSetting fillColor = add(new ColorSetting("Custom Fill", "#FFFFFF"));
-
+    private final HeaderSetting hLines = add(new HeaderSetting("Lines"));
     private final BoolSetting tracers = add(new BoolSetting("Tracers", false));
     private final BoolSetting sameTracer = add(new BoolSetting("Tracer Uses Player Color", true));
     private final ColorSetting tracerColor = add(new ColorSetting("Tracer Color", "#FFFFFFC8"));
@@ -59,11 +68,10 @@ public final class PlayerESP extends Module {
 
     private final TargetSet targets = new TargetSet();
     private final TargetRenderer.Style draw = new TargetRenderer.Style();
+    private final Skeleton bones = new Skeleton();
     private final int[] palette = new int[3 * 4];
 
-    private static final String[] TABS = {"Style", "Colors", "Players", "Lines"};
     private final BoolSetting[] badges = {names, healthBar, meters};
-    private int tab;
     private PlayerSkinWidget preview;
     private final Map<Player, PlayerOverlay> overlays = new IdentityHashMap<>();
     private String[] distances;
@@ -72,41 +80,33 @@ public final class PlayerESP extends Module {
         super("PlayerESP", "Shows player names, health and distance with configurable outlines.", Category.VISUAL, "ESP");
         instance = this;
         for (var badge : badges) badge.visibleWhen(() -> false);
-        range.visibleWhen(() -> tab == 0);
-        labelScale.visibleWhen(() -> tab == 0 && (names.on() || meters.on() || healthBar.on()));
-        shape.visibleWhen(() -> tab == 0);
-        style.visibleWhen(() -> tab == 0 && !shape.is("Shader"));
-        padding.visibleWhen(() -> tab == 0 && !shape.is("Shader"));
-        walls.visibleWhen(() -> tab == 0);
-        fade.visibleWhen(() -> tab == 0);
-        barWidth.visibleWhen(() -> tab == 0 && healthBar.on());
-        width.visibleWhen(() -> tab == 0 && ((!shape.is("Shader") && !style.is("Fill")) || tracers.on() || beam.on()));
-        opacity.visibleWhen(() -> tab == 0 && filled());
-        mode.visibleWhen(() -> tab == 1);
-        playerColor.visibleWhen(() -> tab == 1 && mode.is("Custom"));
-        friendColor.visibleWhen(() -> tab == 1 && friends.on());
-        teamColor.visibleWhen(() -> tab == 1 && team.on());
-        sameFill.visibleWhen(() -> tab == 1 && filled());
-        fillColor.visibleWhen(() -> tab == 1 && filled() && !sameFill.on());
-        friends.visibleWhen(() -> tab == 2);
-        team.visibleWhen(() -> tab == 2);
-        invisible.visibleWhen(() -> tab == 2);
-        spectators.visibleWhen(() -> tab == 2);
-        tracers.visibleWhen(() -> tab == 3);
-        sameTracer.visibleWhen(() -> tab == 3 && tracers.on());
-        tracerColor.visibleWhen(() -> tab == 3 && tracers.on() && !sameTracer.on());
-        beam.visibleWhen(() -> tab == 3);
-        beamHeight.visibleWhen(() -> tab == 3 && beam.on());
-        beamColor.visibleWhen(() -> tab == 3 && beam.on());
+        labelScale.visibleWhen(() -> names.on() || meters.on() || healthBar.on());
+        style.visibleWhen(this::framed);
+        padding.visibleWhen(this::framed);
+        barWidth.visibleWhen(healthBar::on);
+        width.visibleWhen(() -> shape.is("Skeleton") || framed() && !style.is("Fill") || tracers.on() || beam.on());
+        opacity.visibleWhen(this::filled);
+        playerColor.visibleWhen(() -> mode.is("Custom"));
+        teamColor.visibleWhen(team::on);
+        friendColor.visibleWhen(friends::on);
+        sameFill.visibleWhen(this::filled);
+        fillColor.visibleWhen(() -> filled() && !sameFill.on());
+        sameTracer.visibleWhen(tracers::on);
+        tracerColor.visibleWhen(() -> tracers.on() && !sameTracer.on());
+        beamHeight.visibleWhen(beam::on);
+        beamColor.visibleWhen(beam::on);
         Layers.onRelease(Layers.Layer.GUI, () -> preview = null);
         Layers.onRelease(Layers.Layer.WORLD, this::release);
     }
 
-    private boolean filled() { return !shape.is("Shader") && !style.is("Outline"); }
+    private boolean framed() { return !shape.is("Shader") && !shape.is("Skeleton"); }
+
+    private boolean filled() { return framed() && !style.is("Outline"); }
 
     private void release() {
         targets.release();
         overlays.clear();
+        bones.release();
         distances = null;
     }
 
@@ -127,13 +127,13 @@ public final class PlayerESP extends Module {
             distances = new String[(int) range.max + 1];
             for (int i = 0; i < distances.length; i++) distances[i] = i + "m";
         }
-        overlays.keySet().removeIf(Player::isRemoved);
+        overlays.keySet().removeIf(p -> p.isRemoved() || !friends.on() && Friends.has(p));
         for (var p : mc.level.players()) {
-            if (p == mc.player) continue;
+            if (p == mc.player || !friends.on() && Friends.has(p)) continue;
             var overlay = overlays.computeIfAbsent(p, ignored -> new PlayerOverlay());
             if (!names.on()) overlay.name = null;
             else if (overlay.name == null || mc.player.tickCount % 10 == 0) {
-                String display = p.getDisplayName().getString();
+                String display = Friends.rename(p.getDisplayName()).getString();
                 if (!UiAtlas.supports(display) || display.isBlank()) display = p.getGameProfile().name();
                 overlay.name = UiAtlas.supports(display) ? display : "Player";
             }
@@ -154,15 +154,15 @@ public final class PlayerESP extends Module {
 
     private boolean shown(Player p) {
         if (p == mc.player || !p.isAlive() || (p.isSpectator() && !spectators.on())
-                || (p.isInvisible() && !invisible.on()) || AntiBot.isBot(p)) return false;
-        if (Friends.has(p.getGameProfile().name())) return friends.on();
-        return team.on() || !mc.player.isAlliedTo(p);
+                || (p.isInvisible() && !invisible.on())) return false;
+        if (Friends.has(p)) return friends.on();
+        return !AntiBot.isBot(p) && (team.on() || !mc.player.isAlliedTo(p));
     }
 
     private int healthColor(float t) { return Colors.lerp(0xFFFF394C, 0xFF42FF83, t) | 0xFF000000; }
 
     private int colorOf(Player p) {
-        if (Friends.has(p.getGameProfile().name())) return friendColor.argb();
+        if (Friends.has(p)) return friendColor.argb();
         if (mc.player.isAlliedTo(p)) return teamColor.argb();
         if (mode.is("Health")) return healthColor(p.getHealth() / p.getMaxHealth());
         if (mode.is("Distance")) return healthColor((float) (EspDraw.cameraPos().distanceTo(p.position()) / range.dbl()));
@@ -185,9 +185,14 @@ public final class PlayerESP extends Module {
         double rx = -v.fz() / len * half, rz = v.fx() / len * half;
         double lx = x - rx, lz = z - rz, hx = x + rx, hz = z + rz;
         float w = width.flt();
-        if (shape.is("Corners")) {
-            int color = Colors.mulAlpha(colorOf(p), alpha);
-            if (!style.is("Fill")) {
+        int color = Colors.mulAlpha(colorOf(p), alpha);
+        if (!style.is("Fill")) {
+            if (shape.is("2D")) {
+                batch.line(lx, y1, lz, hx, y1, hz, color, w);
+                batch.line(lx, y2, lz, hx, y2, hz, color, w);
+                batch.line(lx, y1, lz, lx, y2, lz, color, w);
+                batch.line(hx, y1, hz, hx, y2, hz, color, w);
+            } else {
                 double side = (y2 - y1) * 0.2;
                 for (int i = 0; i < 4; i++) {
                     boolean right = (i & 1) != 0, high = (i & 2) != 0;
@@ -197,20 +202,27 @@ public final class PlayerESP extends Module {
                     batch.line(px, py, pz, px, py + (high ? -side : side), pz, color, w);
                 }
             }
-            if (!style.is("Outline")) batch.face(lx, lz, hx, hz, y1, y2,
-                    Colors.mulAlpha(sameFill.on() ? color : Colors.mulAlpha(fillColor.argb(), alpha), opacity.flt()));
         }
+        if (!style.is("Outline")) batch.face(lx, lz, hx, hz, y1, y2,
+                Colors.mulAlpha(sameFill.on() ? color : Colors.mulAlpha(fillColor.argb(), alpha), opacity.flt()));
     }
 
-    private static final int CARD = 154, TABS_Y = CARD + 6, FIRST = 38, ROW = 30;
+    private static final int CARD = 104, FIRST = 13, ROW = 27;
 
-    @Override public int previewHeight() { return TABS_Y + 30; }
+    @Override public int previewHeight(HeaderSetting page) { return page == hLines ? 0 : CARD + 4; }
+
+    public void rotatePreview(MouseButtonEvent click, double dx, double dy) {
+        if (preview != null) preview.mouseDragged(click, dx, dy);
+    }
+
+    private int badgeAt(int x, int y, int w) {
+        int dy = y - FIRST;
+        return x >= w / 2 + 3 && x < w && dy >= 0 && dy < ROW * badges.length && dy % ROW < ROW - 3 ? dy / ROW : -1;
+    }
 
     @Override public void previewClick(int x, int y, int w) {
-        if (y >= TABS_Y && y < TABS_Y + 23) tab = Math.clamp(x * TABS.length / w, 0, TABS.length - 1);
-        int dy = y - FIRST;
-        if (x >= w / 2 + 4 && x < w - 6 && dy >= 0 && dy < ROW * badges.length && dy % ROW < 25)
-            badges[dy / ROW].toggle();
+        int i = badgeAt(x, y, w);
+        if (i >= 0) badges[i].toggle();
     }
 
     private static void pill(GuiGraphicsExtractor c, int x, int y, int w, int h, int color) {
@@ -228,60 +240,69 @@ public final class PlayerESP extends Module {
         }
     }
 
+    private static void bones(GuiGraphicsExtractor c, int x, int y, int stroke, int color) {
+        c.fill(x, y - 26, x + stroke, y + 5, color);
+        c.fill(x - 10, y - 13, x + 10, y - 13 + stroke, color);
+        c.fill(x - 4, y + 5, x + 4, y + 5 + stroke, color);
+        for (int side = -1; side <= 1; side += 2) {
+            c.fill(x + side * 10, y - 13, x + side * 10 + stroke, y + 7, color);
+            c.fill(x + side * 4, y + 5, x + side * 4 + stroke, y + 27, color);
+        }
+    }
+
     private void tag(GuiGraphicsExtractor c, String text, int cx, int y, int color, float size) {
         int width = UiAtlas.width(text, size);
         c.fill(cx - width / 2 - 3, y - 2, cx + width / 2 + 3, y + Math.round(9 * size) + 2, 0xAD090B10);
         UiAtlas.text(c, text, cx - width / 2, y, color, size);
     }
 
-    @Override public void drawPreview(GuiGraphicsExtractor c, int x, int y, int w) {
+    @Override public void drawPreview(GuiGraphicsExtractor c, int x, int y, int w, int mouseX, int mouseY) {
         int cx = x + w / 4 + 3, cy = y + CARD / 2;
         boolean shader = shape.is("Shader");
-        int pad = shader ? 0 : Math.round(padding.flt() * 14);
-        int l = cx - 26 - pad, r = cx + 26 + pad, t = cy - 46 - pad, b = cy + 46 + pad;
-        int color = mode.is("Custom") ? playerColor.argb() : healthColor(mode.is("Health") ? 0.8f : 11f / range.flt());
+        int pad = !framed() ? 0 : Math.round(padding.flt() * 10);
+        int l = cx - 19 - pad, r = cx + 19 + pad, t = cy - 29 - pad, b = cy + 29 + pad;
+        int distance = Math.min(11, range.intValue());
+        int color = mode.is("Custom") ? playerColor.argb() : healthColor(mode.is("Health") ? 0.8f : distance / range.flt());
+        if (fade.on()) color = Colors.mulAlpha(color, Math.max(0.1f, 1 - distance / range.flt()));
         int light = Colors.lerp(color | 0xFF000000, 0xFFFFFFFF, 0.76f);
-        ClickGuiScreen.roundedSurface(c, x, y, w / 2, CARD, 6, 0xA0111319, 0xB0111319, 0);
-        int split = x + w / 2;
+        boolean overModel = mouseX >= 0 && mouseX < w / 2 && mouseY >= 0 && mouseY < CARD;
+        ClickGuiScreen.roundedSurface(c, x, y, w / 2, CARD, 7, overModel ? 0xFF343539 : 0xFF222326, 0xFF101113, 0);
+        int split = x + w / 2, hot = badgeAt(mouseX, mouseY, w);
         for (int i = 0; i < badges.length; i++) {
             int top = y + FIRST + i * ROW;
             boolean on = badges[i].on();
-            if (i > 0) c.fill(split + 10, top - 3, x + w - 5, top - 2, 0x14FFFFFF);
-            UiAtlas.text(c, badges[i].name, split + 10, top + 8, on ? 0xFFF5F7FF : 0xFFB7BDCB, 1.08f);
+            int bg = hot == i ? 0x1BFFFFFF : 0x09FFFFFF;
+            ClickGuiScreen.roundedSurface(c, split + 3, top, w - w / 2 - 3, ROW - 3, 6, bg, bg, 0);
+            UiAtlas.text(c, badges[i].name, split + 9, top + 8, on ? 0xFFF5F7FF : 0xFFB7BDCB, 1);
             int sx = x + w - 22;
-            pill(c, sx, top + 8, 17, 9, on ? 0xFFF3F5F9 : 0xFF4B5364);
-            pill(c, sx + (on ? 9 : 1), top + 9, 7, 7, on ? 0xFF10201B : 0xFFD6DAE3);
-        }
-        c.fill(x, y + TABS_Y + 22, x + w, y + TABS_Y + 23, 0x22FFFFFF);
-        for (int i = 0; i < TABS.length; i++) {
-            int left = x + i * w / TABS.length, right = x + (i + 1) * w / TABS.length;
-            if (tab == i) c.fill(left + 4, y + TABS_Y + 21, right - 4, y + TABS_Y + 23, light);
-            UiAtlas.text(c, TABS[i], (left + right - UiAtlas.width(TABS[i], 1.1f)) / 2, y + TABS_Y + 7,
-                    tab == i ? 0xFFFFFFFF : 0xFFA6ADBC, 1.1f);
+            pill(c, sx, top + 8, 16, 8, on ? light : 0xFF4B5364);
+            pill(c, sx + (on ? 9 : 1), top + 9, 6, 6, on ? 0xFF10201B : 0xFFD6DAE3);
         }
         if (filled()) c.fill(l, t, r, b, Colors.mulAlpha(sameFill.on() ? color : fillColor.argb(), opacity.flt()));
         if (shader) {
             int glow = Colors.mulAlpha(color, 0.25f);
-            ClickGuiScreen.roundedSurface(c, cx - 28, cy - 50, 56, 100, 12, glow, glow, 0);
+            ClickGuiScreen.roundedSurface(c, cx - 21, cy - 35, 42, 70, 12, glow, glow, 0);
         }
         if (mc.player != null) {
             // Vanilla skin pictures use absolute GUI coordinates, ignoring the drawer's pose.
             var pose = c.pose();
-            int size = Math.max(1, Math.round(100 * pose.m00()));
+            int size = Math.max(1, Math.round(64 * pose.m00()));
             if (preview == null) preview = new PlayerSkinWidget(size, size, mc.getEntityModels(), () -> mc.player.getSkin());
             preview.setRectangle(size, size, Math.round(cx * pose.m00() + pose.m20()) - size / 2,
                     Math.round(cy * pose.m11() + pose.m21()) - size / 2);
             preview.extractRenderState(c, -1, -1, 0);
         }
         int stroke = Math.max(1, Math.round(width.flt() / (mc.getWindow().getGuiScale() * c.pose().m00())));
-        if (!shader && !style.is("Fill")) frame(c, l, t, r, b, stroke, color);
+        if (shape.is("Skeleton")) bones(c, cx, cy, stroke, color);
+        else if (!shader && !style.is("Fill")) frame(c, l, t, r, b, stroke, color);
+        float size = 0.92f + (labelScale.flt() - 1f) * 0.4f;
         if (names.on()) {
-            String name = mc.getUser().getName();
+            String name = StreamerMode.censor(mc.getUser().getName());
             if (!UiAtlas.supports(name)) name = "Player";
-            while (name.length() > 1 && UiAtlas.width(name, 1.13f) > w / 2 - 22) name = name.substring(0, name.length() - 1);
-            tag(c, name, cx, t - 17, light, 1.13f);
+            while (name.length() > 1 && UiAtlas.width(name, size) > w / 2 - 22) name = name.substring(0, name.length() - 1);
+            tag(c, name, cx, t - 15, light, size);
         }
-        if (meters.on()) tag(c, "11m", cx, b + 7, light, 1.13f);
+        if (meters.on()) tag(c, distance + "m", cx, b + 4, light, size);
         if (healthBar.on()) {
             int bar = barWidth.intValue(), left = l - bar - 5;
             int missing = (b - t) / 5;
@@ -313,13 +334,14 @@ public final class PlayerESP extends Module {
         if (players.isEmpty()) return;
         var cam = EspDraw.cameraPos();
         double back = 1.0 - mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-        double pad = shape.is("Shader") ? 0 : padding.dbl(), limit = range.dbl();
+        double pad = !framed() ? 0 : padding.dbl(), limit = range.dbl();
         boolean health = mode.is("Health"), distance = mode.is("Distance");
         EspDraw.View view = EspDraw.view();
         var camera = mc.gameRenderer.mainCamera();
         double unit = 2 * Math.tan(Math.toRadians(camera.getFov()) * 0.5) * labelScale.dbl()
                 / Math.max(1, mc.getWindow().getGuiScaledHeight());
-        Render3D.Batch batch = shape.is("Corners")
+        boolean skeleton = shape.is("Skeleton");
+        Render3D.Batch batch = skeleton || shape.is("Corners") || shape.is("2D")
                 ? Render3D.begin(ctx, view.cam, walls.on()) : null;
         for (int i = 0; i < players.size(); i++) {
             var p = players.get(i);
@@ -333,11 +355,12 @@ public final class PlayerESP extends Module {
             double d2 = view.dist2(x, y, z);
             if (d2 > limit * limit) continue;
             boolean front = view.inFront(x, y, z, 1.5);
-            if ((!front && !beam.on()) || !shown(p)) continue;
+            if ((!front && !tracers.on() && !beam.on()) || !shown(p)) continue;
             double dist = Math.sqrt(d2);
             float alpha = fade.on() ? (float) Math.max(0.1, 1 - dist / limit) : 1;
             double bottom = b.minY + dy - pad, top = b.maxY + dy + pad;
-            if (batch != null && front)
+            if (skeleton && front) bones.draw(batch, p, Colors.mulAlpha(colorOf(p), alpha), width.flt());
+            else if (batch != null && front)
                 flat(batch, view, p, x, bottom, top, z, (b.maxX - b.minX) * 0.5 + pad + 0.1, alpha);
             PlayerOverlay overlay = overlays.get(p);
             if (overlay != null && view.inFront(x, y, z, 0)) {
@@ -354,8 +377,7 @@ public final class PlayerESP extends Module {
                         top - bottom, half, scale, walls.on());
             }
             if (!needsTargets) continue;
-            boolean friend = Friends.has(p.getGameProfile().name());
-            boolean ally = !friend && mc.player.isAlliedTo(p);
+            int type = Friends.has(p) ? 2 : mc.player.isAlliedTo(p) ? 1 : 0;
             int dye = 0;
             if (health || distance) {
                 float t = health ? p.getHealth() / p.getMaxHealth()
@@ -363,13 +385,13 @@ public final class PlayerESP extends Module {
                 dye = Colors.lerp(0xFFFF394C, 0xFF42FF83, t) & 0xFFFFFF;
             }
             targets.add(b.minX + dx - pad, b.minY + dy - pad, b.minZ + dz - pad,
-                    b.maxX + dx + pad, b.maxY + dy + pad, b.maxZ + dz + pad, friend ? 1 : ally ? 2 : 0, dye);
+                    b.maxX + dx + pad, b.maxY + dy + pad, b.maxZ + dz + pad, type, dye);
         }
         if (batch != null) batch.draw();
         if (targets.size() == 0) return;
         palette(0, health || distance ? 0xFFFFFFFF : playerColor.argb(), health || distance);
-        palette(1, friendColor.argb(), false);
-        palette(2, teamColor.argb(), false);
+        palette(1, teamColor.argb(), false);
+        palette(2, friendColor.argb(), false);
         draw.outline = shape.is("Box") && !style.is("Fill");
         draw.fill = shape.is("Box") && !style.is("Outline");
         draw.lineWidth = width.flt();

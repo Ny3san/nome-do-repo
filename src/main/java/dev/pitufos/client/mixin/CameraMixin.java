@@ -1,5 +1,7 @@
 package dev.pitufos.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import dev.pitufos.client.modules.visual.NoBlindness;
 import dev.pitufos.client.modules.visual.Freecam;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
@@ -27,6 +29,11 @@ abstract class CameraMixin {
         setPosition(camera.position(partial));
         ci.cancel();
     }
+
+    /** No Blindness: vanilla skips the sky while blind. The second hasEffect asks for Darkness. */
+    @ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/entity/LivingEntity;hasEffect(Lnet/minecraft/core/Holder;)Z", ordinal = 0))
+    private boolean pitufos$keepSky(boolean blind) { return blind && !NoBlindness.blindness(); }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void pitufos$detach(CameraRenderState state, float partial, CallbackInfo ci) {

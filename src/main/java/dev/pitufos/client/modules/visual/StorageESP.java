@@ -5,6 +5,7 @@ import dev.pitufos.client.module.Module;
 import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.render.ChunkScan;
 import dev.pitufos.client.render.EspDraw;
+import dev.pitufos.client.render.PaletteGhosts;
 import dev.pitufos.client.render.TargetRenderer;
 import dev.pitufos.client.render.TargetSet;
 import dev.pitufos.client.render.Colors;
@@ -13,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -34,22 +35,26 @@ public class StorageESP extends Module {
     private record Target(AABB box, Type type, int shulkerRgb, double cx, double cy, double cz) {}
 
     // --- general
-    private final ModeSetting style = add(new ModeSetting("Style", "Both", EspDraw.STYLES).desc("Outline, filled box or both."));
-    private final NumberSetting lineWidth = add(new NumberSetting("Line Width", 2.0, 0.5, 8.0, 0.5).desc("Thickness of the outline."));
-    private final NumberSetting fillAlpha = add(new NumberSetting("Fill Opacity", 0.25, 0.02, 1.0, 0.01).desc("Opacity multiplier of the filled box."));
-    private final NumberSetting range = add(new NumberSetting("Range", 96, 8, 256, 4).suffix("m").desc("Maximum distance to highlight."));
-    private final BoolSetting walls = add(new BoolSetting("Through Walls", true).desc("Draw even when blocks are in the way."));
-    private final BoolSetting fade = add(new BoolSetting("Distance Fade", false).desc("Fade highlights out towards the range limit."));
-    // --- types
-    private final HeaderSetting hTypes = add(new HeaderSetting("Storage Types"));
+    private final HeaderSetting hTargets = add(new HeaderSetting("Targets"));
     private final BoolSetting chests = add(new BoolSetting("Chests", true));
     private final BoolSetting trapped = add(new BoolSetting("Trapped Chests", true));
     private final BoolSetting ender = add(new BoolSetting("Ender Chests", true));
     private final BoolSetting barrels = add(new BoolSetting("Barrels", true));
     private final BoolSetting hoppers = add(new BoolSetting("Hoppers", true));
     private final BoolSetting shulkers = add(new BoolSetting("Shulker Boxes", true));
-    // --- colours
-    private final HeaderSetting hColors = add(new HeaderSetting("Outline Colors"));
+    private final BoolSetting ghosts = add(new BoolSetting("Removed / Hidden", true).desc("Also mark the 16x16x16 area whose block palette still lists a storage block that is not visible there: removed, or hidden by the server."));
+    private final HeaderSetting hDisplay = add(new HeaderSetting("Display"));
+    private final ModeSetting style = add(new ModeSetting("Style", "Both", EspDraw.STYLES).desc("Outline, filled box or both."));
+    private final NumberSetting lineWidth = add(new NumberSetting("Line Width", 2.0, 0.5, 8.0, 0.5).desc("Thickness of the outline."));
+    private final NumberSetting fillAlpha = add(new NumberSetting("Fill Opacity", 0.25, 0.02, 1.0, 0.01).desc("Opacity multiplier of the filled box."));
+    private final NumberSetting range = add(new NumberSetting("Range", 96, 8, 256, 4).suffix("m").desc("Maximum distance to highlight."));
+    private final BoolSetting walls = add(new BoolSetting("Through Walls", true).desc("Draw even when blocks are in the way."));
+    private final BoolSetting fade = add(new BoolSetting("Distance Fade", false).desc("Fade highlights out towards the range limit."));
+    private final HeaderSetting hLines = add(new HeaderSetting("Lines"));
+    private final BoolSetting tracers = add(new BoolSetting("Tracers", false).desc("Draw a line from your crosshair to each storage."));
+    private final BoolSetting tracerTypeColor = add(new BoolSetting("Tracer Uses Type Color", true));
+    private final ColorSetting tracerColor = add(new ColorSetting("Tracer Color", "#FFFFFFC8"));
+    private final HeaderSetting hColors = add(new HeaderSetting("Colors"));
     private final ColorSetting cChest = add(new ColorSetting("Chest", "#FFAA00"));
     private final ColorSetting cTrapped = add(new ColorSetting("Trapped Chest", "#FF3C3C"));
     private final ColorSetting cEnder = add(new ColorSetting("Ender Chest", "#AA3CFF"));
@@ -59,11 +64,6 @@ public class StorageESP extends Module {
     private final BoolSetting dyeColors = add(new BoolSetting("Use Shulker Dye Color", false).desc("Colour shulkers by their dye instead of the colour above."));
     private final BoolSetting sameFill = add(new BoolSetting("Fill Matches Outline", true).desc("Use the outline colour for the filled box."));
     private final ColorSetting fillColor = add(new ColorSetting("Custom Fill", "#FFFFFF"));
-    // --- tracers
-    private final HeaderSetting hTracers = add(new HeaderSetting("Tracers"));
-    private final BoolSetting tracers = add(new BoolSetting("Tracers", false).desc("Draw a line from your crosshair to each storage."));
-    private final BoolSetting tracerTypeColor = add(new BoolSetting("Tracer Uses Type Color", true));
-    private final ColorSetting tracerColor = add(new ColorSetting("Tracer Color", "#FFFFFFC8"));
 
     private final TargetSet set = new TargetSet();
     private final TargetRenderer.Style rs = new TargetRenderer.Style();
@@ -96,6 +96,12 @@ public class StorageESP extends Module {
         TargetSet next = set; // only touched on the render thread between ticks; rebuilt in place
         next.clear();
         for (Target t : found) next.add(t.box, t.type.ordinal(), t.shulkerRgb);
+        if (ghosts.on()) PaletteGhosts.forEach(mc.level, mc.player.blockPosition().getX() >> 4, mc.player.blockPosition().getZ() >> 4, radius, (chunk, section) -> {
+            for (Block block : section.blocks()) {
+                Type t = typeOf(block);
+                if (t != null) next.add(section.box(), t.ordinal(), block instanceof ShulkerBoxBlock sb ? dyeRgb(sb.getColor()) : 0);
+            }
+        });
     }
 
     /** Scans one chunk for every storage type; per-type toggles and range are applied at render time. */
@@ -119,8 +125,7 @@ public class StorageESP extends Module {
             }
             int dye = 0;
             if (be instanceof ShulkerBoxBlockEntity sb) {
-                DyeColor dc = sb.getColor();
-                dye = dc == null ? 0xA070B0 : dc.getTextureDiffuseColor() & 0xFFFFFF;
+                dye = dyeRgb(sb.getColor());
             }
             out.add(new Target(box, t, dye, (box.minX + box.maxX) * 0.5, (box.minY + box.maxY) * 0.5, (box.minZ + box.maxZ) * 0.5));
         }
@@ -130,6 +135,18 @@ public class StorageESP extends Module {
     private static AABB boundsOf(ClientLevel world, BlockPos pos, BlockState st) {
         VoxelShape s = st.getShape(world, pos);
         return s.isEmpty() ? new AABB(pos) : s.bounds().move(pos);
+    }
+
+    private static int dyeRgb(DyeColor dye) { return dye == null ? 0xA070B0 : dye.getTextureDiffuseColor() & 0xFFFFFF; }
+
+    private static Type typeOf(Block block) {
+        if (block instanceof TrappedChestBlock) return Type.TRAPPED;
+        if (block instanceof ChestBlock) return Type.CHEST;
+        if (block instanceof EnderChestBlock) return Type.ENDER;
+        if (block instanceof BarrelBlock) return Type.BARREL;
+        if (block instanceof HopperBlock) return Type.HOPPER;
+        if (block instanceof ShulkerBoxBlock) return Type.SHULKER;
+        return null;
     }
 
     private Type typeOf(BlockEntity be) {

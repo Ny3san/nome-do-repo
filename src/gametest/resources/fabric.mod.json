@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "pitufosclient-gametest",
+  "version": "1",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["dev.pitufos.gametest.CombatGameTest"]
+  },
+  "depends": { "pitufosclient": "*" }
+}

@@ -20,7 +20,7 @@ public final class AntiBot extends Module {
     private String automatic = "Packet";
 
     public AntiBot() {
-        super("AntiBot", "Filters suspected bots across ESP, combat and player alerts.", Category.MISC, "Filters");
+        super("AntiBot", "Filters suspected bots across ESP, combat and player alerts.", Category.MISC, "Players");
         mode.visibleWhen(() -> !auto.on());
         instance = this;
     }
