@@ -40,6 +40,7 @@ public class Disguise extends Module {
     private String loadedSkin = ""; // text the current skin (or its pending download) came from
     private int skinRequest;
     private long retryAt; // 0 = no retry pending
+    private long capeRetryAt;
     private ClientAsset.Texture skinTexture;
     private boolean slim;
     private String status = "";
@@ -179,7 +180,9 @@ public class Disguise extends Module {
     /** Cape texture, or null while it downloads, after a failure and for "Original". Starts the download. */
     private ClientAsset.Texture cape(int i) {
         if (i == 0) return null;
+        if (capeFailed(i) && System.currentTimeMillis() >= capeRetryAt) capes[i] = null;
         if (capes[i] == null) {
+            capeRetryAt = System.currentTimeMillis() + RETRY_MS;
             String hash = Capes.HASHES[i];
             capes[i] = downloader().downloadAndRegisterSkin(id("cape_" + i), CAPE_DIR.resolve(hash),
                 "https://textures.minecraft.net/texture/" + hash, false);

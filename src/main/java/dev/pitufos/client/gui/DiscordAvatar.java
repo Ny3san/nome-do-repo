@@ -34,6 +34,9 @@ public final class DiscordAvatar {
 
     private static volatile String status = "";
     private static volatile boolean busy;
+    /** Reading the pipe has no time limit of its own: after this long a sync counts as failed and may start again. */
+    private static final long TIMEOUT_MS = 20_000;
+    private static volatile long startedAt;
     private static volatile boolean stale; // a new file is waiting to be uploaded
     private static int w, h; // 0 = no texture registered (render thread only)
     private static boolean missing; // don't stat the disk every frame
@@ -42,12 +45,15 @@ public final class DiscordAvatar {
 
     private DiscordAvatar() {}
 
-    public static String status() { return status; }
+    private static boolean running() { return busy && System.currentTimeMillis() - startedAt < TIMEOUT_MS; }
+
+    public static String status() { return busy && !running() ? "Sync failed. Is Discord open?" : status; }
 
     public static void sync() {
-        if (busy) return;
+        if (running()) return;
         if (CLIENT_ID.isEmpty()) { status = "No Discord app ID set."; return; }
         busy = true;
+        startedAt = System.currentTimeMillis();
         status = "Syncing...";
         Thread.ofPlatform().daemon().name("pitufos-discord").start(() -> {
             try {
