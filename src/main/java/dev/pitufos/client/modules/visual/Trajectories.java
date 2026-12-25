@@ -1,5 +1,6 @@
 package dev.pitufos.client.modules.visual;
 
+import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.modules.combat.Ballistics;
@@ -51,6 +52,7 @@ public final class Trajectories extends Module {
 
     public Trajectories() {
         super("Trajectories", "Shows where your arrow, pearl, potion or trident will land.", Category.VISUAL, "World");
+        Layers.onRelease(Layers.Layer.WORLD, this::onDisable);
     }
 
     @Override public void onDisable() {

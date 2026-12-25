@@ -1,5 +1,6 @@
 package dev.pitufos.client.modules.combat;
 
+import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.setting.BoolSetting;
@@ -27,7 +28,10 @@ abstract class AutoHit extends Module {
     private Player struck;
     private int struckAt;
 
-    AutoHit(String name, String description) { super(name, description, Category.COMBAT, "Sword"); }
+    AutoHit(String name, String description) {
+        super(name, description, Category.COMBAT, "Sword");
+        Layers.onRelease(Layers.Layer.WORLD, () -> struck = null); // a player keeps its whole world in memory
+    }
 
     /** Called last in the constructor, so these rows follow the module's own. */
     final void addHitRules() {

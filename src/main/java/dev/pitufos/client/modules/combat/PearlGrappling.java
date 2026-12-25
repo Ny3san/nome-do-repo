@@ -2,6 +2,7 @@ package dev.pitufos.client.modules.combat;
 
 import dev.pitufos.client.PitufosClient;
 import dev.pitufos.client.rotation.Rotations;
+import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.setting.BoolSetting;
 import dev.pitufos.client.setting.NumberSetting;
 import java.util.function.IntFunction;
@@ -43,6 +44,7 @@ public final class PearlGrappling extends Combo {
         window.desc("Time after the teleport in which the smash may happen.").visibleWhen(mace::on);
         add(delay);
         addSwapBack();
+        Layers.onRelease(Layers.Layer.WORLD, () -> target = null);
     }
 
     @Override
@@ -94,7 +96,7 @@ public final class PearlGrappling extends Combo {
 
     @Override
     void step(LocalPlayer p) {
-        if (target.isRemoved() || !target.isAlive()) {
+        if (target == null || target.isRemoved() || !target.isAlive()) {
             end("target lost");
             return;
         }

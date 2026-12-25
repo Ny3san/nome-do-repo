@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import dev.pitufos.client.memory.Layers;
 import java.nio.ByteBuffer;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -16,7 +17,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryUtil;
 
@@ -58,11 +61,20 @@ public final class Render3D {
             .build();
     }
 
+    /** The batches of a frame, kept with their arrays for the next one. */
+    private static final List<Batch> POOL = new ArrayList<>();
+    private static int used;
+
+    static { Layers.onRelease(Layers.Layer.WORLD, POOL::clear); }
+
+    /** Call once per frame: the geometry of the last one is drawn by now. */
+    public static void beginFrame() { used = 0; }
+
     /** One frame's worth of geometry for a single module. */
     public static final class Batch {
-        private final LevelRenderContext ctx;
-        private final Vec3 cam;
-        private final boolean throughWalls;
+        private LevelRenderContext ctx;
+        private Vec3 cam;
+        private boolean throughWalls;
         // lines: 10 floats each (x1 y1 z1 x2 y2 z2 nx ny nz width) + 1 color
         private float[] ld = new float[0];
         private int[] lc = new int[0];
@@ -71,12 +83,6 @@ public final class Render3D {
         private float[] qd = new float[0];
         private int[] qc = new int[0];
         private int qn;
-
-        private Batch(LevelRenderContext ctx, Vec3 cam, boolean throughWalls) {
-            this.ctx = ctx;
-            this.cam = cam;
-            this.throughWalls = throughWalls;
-        }
 
         public void line(Vec3 a, Vec3 b, int argb, float width) {
             line(a.x, a.y, a.z, b.x, b.y, b.z, argb, width);
@@ -203,7 +209,13 @@ public final class Render3D {
 
     public static Batch begin(LevelRenderContext ctx, Vec3 cameraPos, boolean throughWalls) {
         init();
-        return new Batch(ctx, cameraPos, throughWalls);
+        if (used == POOL.size()) POOL.add(new Batch());
+        Batch batch = POOL.get(used++);
+        batch.ctx = ctx;
+        batch.cam = cameraPos;
+        batch.throughWalls = throughWalls;
+        batch.ln = batch.qn = 0;
+        return batch;
     }
 
     private Render3D() {}

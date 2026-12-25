@@ -19,6 +19,7 @@ import dev.pitufos.client.modules.combat.HitSwap;
 import dev.pitufos.client.modules.combat.SilentAura;
 import dev.pitufos.client.modules.combat.Triggerbot;
 import dev.pitufos.client.render.ThroughWalls;
+import dev.pitufos.client.render.Render3D;
 import dev.pitufos.client.render.TargetRenderer;
 import dev.pitufos.client.rotation.Rotations;
 import dev.pitufos.client.modules.combat.AutoMace;
@@ -211,6 +212,7 @@ public final class ModuleManager {
 
     public void render3d(LevelRenderContext ctx) {
         TargetRenderer.beginFrame();
+        Render3D.beginFrame();
         try {
             for (Module m : modules) if (runs(m)) {
                 try {

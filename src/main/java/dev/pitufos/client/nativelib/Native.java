@@ -1,10 +1,13 @@
 package dev.pitufos.client.nativelib;
 
 import dev.pitufos.client.PitufosClient;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.zip.CRC32;
 
 /**
  * Loader and entry points of the Rust library (native/ crate). Everything that calls in here must
@@ -12,6 +15,7 @@ import java.nio.file.StandardCopyOption;
  * cannot be loaded (other OS, missing resource).
  */
 public final class Native {
+    private static final String PREFIX = "pitufos_native";
     private static boolean tried, ok;
 
     public static synchronized boolean available() {
@@ -28,14 +32,35 @@ public final class Native {
         }
         try (InputStream in = Native.class.getResourceAsStream("/natives/pitufos_native.dll")) {
             if (in == null) { PitufosClient.LOGGER.info("Native library not bundled, using Java paths"); return; }
-            Path tmp = Files.createTempFile("pitufos_native", ".dll");
-            tmp.toFile().deleteOnExit();
-            Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
-            System.load(tmp.toAbsolutePath().toString());
+            byte[] library = in.readAllBytes();
+            CRC32 sum = new CRC32();
+            sum.update(library);
+            // One file per version of the library: Windows cannot delete it while the game runs.
+            Path dir = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath();
+            Path file = dir.resolve(PREFIX + "-" + Long.toHexString(sum.getValue()) + ".dll");
+            if (!Files.exists(file) || !Arrays.equals(Files.readAllBytes(file), library)) Files.write(file, library);
+            System.load(file.toString());
             ok = true;
             PitufosClient.LOGGER.info("Native library loaded");
+            deleteOthers(dir, file);
         } catch (Throwable t) {
             PitufosClient.LOGGER.warn("Native library failed to load, using Java paths", t);
+        }
+    }
+
+    /** Copies of other versions; older ones left a new copy on every start. */
+    private static void deleteOthers(Path dir, Path keep) {
+        try (var files = Files.newDirectoryStream(dir, PREFIX + "*.dll")) {
+            for (Path file : files) {
+                if (file.equals(keep)) continue;
+                try {
+                    Files.delete(file);
+                } catch (IOException inUse) {
+                    // another game still runs with it
+                }
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            PitufosClient.LOGGER.debug("Could not clean up old native libraries", e);
         }
     }
 
