@@ -1,8 +1,13 @@
 package dev.pitufos.client.mixin;
 
+import dev.pitufos.client.modules.visual.PlayerESP;
 import dev.pitufos.client.modules.visual.RenderOptimizer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.world.entity.EntityEvent;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -15,5 +20,10 @@ public class ClientPacketListenerMixin {
     @Inject(method = "handleRemoveEntities", at = @At("TAIL"))
     private void pitufos$crystalsGone(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
         packet.getEntityIds().forEach(RenderOptimizer::serverRemoved);
+    }
+
+    @Inject(method = "handleEntityEvent", at = @At("TAIL"))
+    private void pitufos$totemPopped(ClientboundEntityEventPacket packet, CallbackInfo ci) {
+        if (packet.getEventId() == EntityEvent.PROTECTED_FROM_DEATH && packet.getEntity(Minecraft.getInstance().level) instanceof Player p) PlayerESP.popped(p);
     }
 }

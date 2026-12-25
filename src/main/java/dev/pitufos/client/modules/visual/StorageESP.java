@@ -30,7 +30,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 
 /** Highlights chests, hoppers, shulker boxes (and a few other storage blocks). */
 public class StorageESP extends Module {
-    private enum Type { CHEST, TRAPPED, ENDER, BARREL, HOPPER, SHULKER }
+    private enum Type { CHEST, TRAPPED, ENDER, BARREL, HOPPER, SHULKER, MACHINE }
 
     private record Target(AABB box, Type type, int shulkerRgb, double cx, double cy, double cz) {}
 
@@ -42,6 +42,8 @@ public class StorageESP extends Module {
     private final BoolSetting barrels = add(new BoolSetting("Barrels", true));
     private final BoolSetting hoppers = add(new BoolSetting("Hoppers", true));
     private final BoolSetting shulkers = add(new BoolSetting("Shulker Boxes", true));
+    private final BoolSetting machines = add(new BoolSetting("Machines", false)
+        .desc("Furnaces, dispensers, droppers, crafters and brewing stands. Villages have many."));
     private final BoolSetting ghosts = add(new BoolSetting("Removed / Hidden", true).desc("Also mark the 16x16x16 area whose block palette still lists a storage block that is not visible there: removed, or hidden by the server."));
     private final HeaderSetting hDisplay = add(new HeaderSetting("Display"));
     private final ModeSetting style = add(new ModeSetting("Style", "Both", EspDraw.STYLES).desc("Outline, filled box or both."));
@@ -61,6 +63,7 @@ public class StorageESP extends Module {
     private final ColorSetting cBarrel = add(new ColorSetting("Barrel", "#966432"));
     private final ColorSetting cHopper = add(new ColorSetting("Hopper", "#8C8C96"));
     private final ColorSetting cShulker = add(new ColorSetting("Shulker Box", "#FF69DC"));
+    private final ColorSetting cMachine = add(new ColorSetting("Machine", "#5CC8FF"));
     private final BoolSetting dyeColors = add(new BoolSetting("Use Shulker Dye Color", false).desc("Colour shulkers by their dye instead of the colour above."));
     private final BoolSetting sameFill = add(new BoolSetting("Fill Matches Outline", true).desc("Use the outline colour for the filled box."));
     private final ColorSetting fillColor = add(new ColorSetting("Custom Fill", "#FFFFFF"));
@@ -146,6 +149,8 @@ public class StorageESP extends Module {
         if (block instanceof BarrelBlock) return Type.BARREL;
         if (block instanceof HopperBlock) return Type.HOPPER;
         if (block instanceof ShulkerBoxBlock) return Type.SHULKER;
+        if (block instanceof AbstractFurnaceBlock || block instanceof DispenserBlock || block instanceof CrafterBlock
+            || block instanceof BrewingStandBlock) return Type.MACHINE;
         return null;
     }
 
@@ -156,6 +161,8 @@ public class StorageESP extends Module {
         if (be instanceof BarrelBlockEntity) return Type.BARREL;
         if (be instanceof HopperBlockEntity) return Type.HOPPER;
         if (be instanceof ShulkerBoxBlockEntity) return Type.SHULKER;
+        if (be instanceof AbstractFurnaceBlockEntity || be instanceof DispenserBlockEntity || be instanceof CrafterBlockEntity
+            || be instanceof BrewingStandBlockEntity) return Type.MACHINE;
         return null;
     }
 
@@ -163,6 +170,7 @@ public class StorageESP extends Module {
         return switch (t) {
             case CHEST -> chests.on(); case TRAPPED -> trapped.on(); case ENDER -> ender.on();
             case BARREL -> barrels.on(); case HOPPER -> hoppers.on(); case SHULKER -> shulkers.on();
+            case MACHINE -> machines.on();
         };
     }
 
@@ -170,6 +178,7 @@ public class StorageESP extends Module {
         return switch (t) {
             case CHEST -> cChest; case TRAPPED -> cTrapped; case ENDER -> cEnder;
             case BARREL -> cBarrel; case HOPPER -> cHopper; case SHULKER -> cShulker;
+            case MACHINE -> cMachine;
         };
     }
 

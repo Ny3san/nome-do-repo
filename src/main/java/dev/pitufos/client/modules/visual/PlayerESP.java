@@ -10,8 +10,10 @@ import dev.pitufos.client.modules.misc.StreamerMode;
 import dev.pitufos.client.render.*;
 import dev.pitufos.client.setting.*;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.UUID;
 import dev.pitufos.client.gui.PlayerOverlay;
 import dev.pitufos.client.gui.UiAtlas;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -44,6 +46,8 @@ public final class PlayerESP extends Module {
     private final BoolSetting names = add(new BoolSetting("Name Tag", true));
     private final BoolSetting meters = add(new BoolSetting("Distance", true));
     private final BoolSetting healthBar = add(new BoolSetting("Health Bar", true));
+    private final BoolSetting popCount = add(new BoolSetting("Totem Pops", true)
+            .desc("Behind the name: how many totems the player lost since they last died. Counts while Player ESP is on."));
     private final NumberSetting labelScale = add(new NumberSetting("Overlay Size", 1.15, 0.75, 1.75, 0.05).suffix("x"));
     private final NumberSetting barWidth = add(new NumberSetting("Health Width", 5, 3, 9, 1));
     private final NumberSetting padding = add(new NumberSetting("Box Padding", 0.05, 0, 0.5, 0.01).suffix("m"));
@@ -75,12 +79,15 @@ public final class PlayerESP extends Module {
     private PlayerSkinWidget preview;
     private final Map<Player, PlayerOverlay> overlays = new IdentityHashMap<>();
     private String[] distances;
+    /** By UUID: the count outlives a player leaving the render distance. */
+    private final Object2IntOpenHashMap<UUID> pops = new Object2IntOpenHashMap<>();
 
     public PlayerESP() {
         super("PlayerESP", "Shows player names, health and distance with configurable outlines.", Category.VISUAL, "ESP");
         instance = this;
         for (var badge : badges) badge.visibleWhen(() -> false);
         labelScale.visibleWhen(() -> names.on() || meters.on() || healthBar.on());
+        popCount.visibleWhen(names::on);
         style.visibleWhen(this::framed);
         padding.visibleWhen(this::framed);
         barWidth.visibleWhen(healthBar::on);
@@ -108,6 +115,7 @@ public final class PlayerESP extends Module {
         overlays.clear();
         bones.release();
         distances = null;
+        pops.clear();
     }
 
     @Override public void onDisable() {
@@ -130,14 +138,27 @@ public final class PlayerESP extends Module {
         overlays.keySet().removeIf(p -> p.isRemoved() || !friends.on() && Friends.has(p));
         for (var p : mc.level.players()) {
             if (p == mc.player || !friends.on() && Friends.has(p)) continue;
+            if (p.isDeadOrDying()) pops.removeInt(p.getUUID());
             var overlay = overlays.computeIfAbsent(p, ignored -> new PlayerOverlay());
             if (!names.on()) overlay.name = null;
-            else if (overlay.name == null || mc.player.tickCount % 10 == 0) {
-                String display = Friends.rename(p.getDisplayName()).getString();
-                if (!UiAtlas.supports(display) || display.isBlank()) display = p.getGameProfile().name();
-                overlay.name = UiAtlas.supports(display) ? display : "Player";
-            }
+            else if (overlay.name == null || mc.player.tickCount % 10 == 0) overlay.name = label(p);
         }
+    }
+
+    private String label(Player p) {
+        String display = Friends.rename(p.getDisplayName()).getString();
+        if (!UiAtlas.supports(display) || display.isBlank()) display = p.getGameProfile().name();
+        if (!UiAtlas.supports(display)) display = "Player";
+        int popped = popCount.on() ? pops.getInt(p.getUUID()) : 0;
+        return popped == 0 ? display : display + "  -" + popped;
+    }
+
+    /** The server showed {@code p} using up a totem. */
+    public static void popped(Player p) {
+        if (!instance.isEnabled()) return;
+        instance.pops.addTo(p.getUUID(), 1);
+        PlayerOverlay overlay = instance.overlays.get(p);
+        if (overlay != null && overlay.name != null) overlay.name = instance.label(p);
     }
 
     // Leave vanilla tags intact until the replacement text is ready.

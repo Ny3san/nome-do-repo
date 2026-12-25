@@ -9,6 +9,7 @@ import dev.pitufos.client.render.Render3D;
 import dev.pitufos.client.setting.BoolSetting;
 import dev.pitufos.client.setting.ColorSetting;
 import dev.pitufos.client.setting.NumberSetting;
+import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.player.LocalPlayer;
@@ -16,11 +17,13 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -43,6 +46,12 @@ public final class Trajectories extends Module {
     private final ColorSetting color = add(new ColorSetting("Path Color", "#FFFFFF"));
     private final ColorSetting targetColor = add(new ColorSetting("Target Color", "#FF5555").desc("When the shot meets a player or mob."));
 
+    private final BoolSetting pearls = add(new BoolSetting("Pearls In Flight", true)
+        .desc("Where thrown pearls land, yours and others'. Servers show them up to about 64 blocks away."));
+    private final ColorSetting pearlColor = add(new ColorSetting("Pearl Color", "#C77DFF"));
+
+    /** Paths of the pearls in the air, rebuilt every tick. */
+    private final List<List<Vec3>> flights = new ArrayList<>();
     /** The last path and what it was computed for: a still camera costs nothing until the next tick. */
     private List<Vec3> path;
     private Entity hit;
@@ -52,12 +61,25 @@ public final class Trajectories extends Module {
 
     public Trajectories() {
         super("Trajectories", "Shows where your arrow, pearl, potion or trident will land.", Category.VISUAL, "World");
+        pearlColor.visibleWhen(pearls::on);
         Layers.onRelease(Layers.Layer.WORLD, this::onDisable);
     }
 
     @Override public void onDisable() {
         path = null;
         hit = null;
+        flights.clear();
+    }
+
+    @Override public void onTick() {
+        flights.clear();
+        if (!pearls.on() || mc.level == null || mc.player == null) return;
+        // Pearls in water are stasis chambers: they bob forever and land nowhere.
+        for (Entity e : mc.level.entitiesForRendering()) if (e instanceof ThrownEnderpearl && !e.isInWater())
+            flights.add(Ballistics.path(e.position(), e.getDeltaMovement(), THROWN.gravity, THROWN.drag, THROWN.arrow, MAX_TICKS, (from, to) -> {
+                var block = block(mc.player, from, to);
+                return block.getType() == HitResult.Type.MISS ? null : block.getLocation();
+            }));
     }
 
     private Shot shot(LocalPlayer p, ItemStack stack) {
@@ -82,7 +104,25 @@ public final class Trajectories extends Module {
         if (p == null || mc.level == null) return;
         Shot shot = shot(p, p.getMainHandItem());
         if (shot == null) shot = shot(p, p.getOffhandItem());
-        if (shot == null) return;
+        if (shot == null && flights.isEmpty()) return;
+        var batch = Render3D.begin(ctx, EspDraw.cameraPos(), true);
+        for (int f = 0; f < flights.size(); f++) {
+            List<Vec3> flight = flights.get(f);
+            for (int i = 1; i < flight.size(); i++) {
+                Vec3 a = flight.get(i - 1), b = flight.get(i);
+                batch.line(a.x, a.y, a.z, b.x, b.y, b.z, pearlColor.argb(), width.flt());
+            }
+            mark(batch, flight.getLast(), pearlColor.argb());
+        }
+        if (shot != null) held(batch, p, shot);
+        batch.draw();
+    }
+
+    private void mark(Render3D.Batch batch, Vec3 end, int paint) {
+        batch.outline(end.x - MARK, end.y - MARK, end.z - MARK, end.x + MARK, end.y + MARK, end.z + MARK, paint, width.flt());
+    }
+
+    private void held(Render3D.Batch batch, LocalPlayer p, Shot shot) {
         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Vec3 eye = p.getEyePosition(partial), look = p.getViewVector(partial);
         long time = mc.level.getGameTime();
@@ -96,7 +136,6 @@ public final class Trajectories extends Module {
         // Seen from the eye the path would be a point: start it at the hand.
         double yaw = Math.toRadians(p.getYRot()), handX = -Math.cos(yaw) * 0.3, handZ = -Math.sin(yaw) * 0.3;
         int paint = hit == null ? color.argb() : targetColor.argb();
-        var batch = Render3D.begin(ctx, EspDraw.cameraPos(), true);
         for (int i = 1; i < path.size(); i++) {
             Vec3 a = path.get(i - 1), b = path.get(i);
             double from = Math.max(0, 1 - (i - 1) / HAND), to = Math.max(0, 1 - i / HAND);
@@ -104,11 +143,7 @@ public final class Trajectories extends Module {
             batch.line(a.x + handX * from, a.y - 0.15 * from, a.z + handZ * from, b.x + handX * to, b.y - 0.15 * to, b.z + handZ * to, paint, width.flt());
         }
         if (hit != null) batch.outline(hit.getBoundingBox(), paint, width.flt());
-        else {
-            Vec3 end = path.getLast();
-            batch.outline(end.x - MARK, end.y - MARK, end.z - MARK, end.x + MARK, end.y + MARK, end.z + MARK, paint, width.flt());
-        }
-        batch.draw();
+        else mark(batch, path.getLast(), paint);
     }
 
     private void compute(LocalPlayer p, Shot shot, Vec3 eye) {
@@ -120,8 +155,12 @@ public final class Trajectories extends Module {
         path = Ballistics.path(eye.subtract(0, 0.1, 0), velocity, shot.gravity, shot.drag, shot.arrow, MAX_TICKS, (from, to) -> stop(p, from, to));
     }
 
+    private static BlockHitResult block(LocalPlayer p, Vec3 from, Vec3 to) {
+        return mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p));
+    }
+
     private Vec3 stop(LocalPlayer p, Vec3 from, Vec3 to) {
-        var block = mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p));
+        var block = block(p, from, to);
         Vec3 end = block.getType() == HitResult.Type.MISS ? null : block.getLocation();
         double nearest = from.distanceToSqr(end == null ? to : end);
         for (Entity entity : mc.level.getEntities(p, new AABB(from, to).inflate(1), EntitySelector.CAN_BE_PICKED)) {
