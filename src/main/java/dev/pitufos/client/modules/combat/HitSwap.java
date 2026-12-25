@@ -64,10 +64,11 @@ public final class HitSwap extends Combo {
 
     @Override void stopped() { target = null; }
 
-    /** The mace with the highest level of {@code key}; with {@code needed} it must have it. */
-    private static int mace(LocalPlayer p, ResourceKey<Enchantment> key, boolean needed) {
-        int best = AnchorMacro.NO_SLOT, most = needed ? 0 : -1;
-        for (int i = 0; i < 9; i++) {
+    /** The mace with the highest level of {@code key}, the held one among equals; with {@code needed} it must have it. */
+    static int mace(LocalPlayer p, ResourceKey<Enchantment> key, boolean needed) {
+        int best = AnchorMacro.NO_SLOT, most = needed ? 0 : -1, held = p.getInventory().getSelectedSlot();
+        for (int n = 0; n < 9; n++) {
+            int i = (held + n) % 9;
             ItemStack stack = p.getInventory().getItem(i);
             if (!stack.is(Items.MACE)) continue;
             int level = CombatRules.enchantment(stack, key);

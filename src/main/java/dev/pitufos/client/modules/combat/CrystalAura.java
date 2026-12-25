@@ -41,6 +41,8 @@ public final class CrystalAura extends Module {
     private final BoolSetting place = add(new BoolSetting("Place", true).desc("Places crystals on obsidian and bedrock. Off: only breaks them."));
     private final RangeSetting placeDelay = add(CombatRules.ms("Place Delay", 0, 500).desc("Random wait before the next crystal."));
     private final RangeSetting breakDelay = add(CombatRules.ms("Break Delay", 0, 500).desc("Random wait before the next hit on a crystal."));
+    private final BoolSetting onlyVulnerable = add(new BoolSetting("Only Vulnerable", false)
+        .desc("Waits with the hit while the enemy still takes no damage from the last one. Uses fewer crystals."));
     private final BoolSetting swapBack = add(new BoolSetting("Swap Back", true).desc("Returns to the previous slot afterwards."));
 
     private final SlotSwap swap = new SlotSwap();
@@ -79,6 +81,7 @@ public final class CrystalAura extends Module {
             Rotations.silent(p, crystal.getBoundingBox().getCenter());
             CombatRules.pick();
             if (tick < breakAt || !(mc.hitResult instanceof EntityHitResult hit) || hit.getEntity() != crystal) return;
+            if (onlyVulnerable.on() && !CombatRules.vulnerable(p, target)) return;
             while (mc.options.keyAttack.consumeClick()) {} // one hit per tick
             mc.gameMode.attack(p, crystal);
             p.swing(InteractionHand.MAIN_HAND);
@@ -115,7 +118,7 @@ public final class CrystalAura extends Module {
         double least = range.dbl() * range.dbl();
         for (Player other : mc.level.players()) {
             double distance = other.distanceToSqr(p);
-            if (distance > least || !CombatRules.enemy(p, other)) continue;
+            if (distance > least || other.isCreative() || !CombatRules.enemy(p, other)) continue;
             least = distance;
             best = other;
         }
@@ -129,7 +132,7 @@ public final class CrystalAura extends Module {
             // The client shows a crystal until the server removes it.
             if (!crystal.isAlive() || crystal.getId() == hitId && tick - hitAt < STALL_TICKS || !reaches(p, crystal.getBoundingBox())
                     || !p.hasLineOfSight(crystal)) continue;
-            double damage = worth(p, target, crystal.position());
+            double damage = worth(p, target, crystal.position(), most);
             if (damage <= most) continue;
             most = damage;
             best = crystal;
@@ -148,7 +151,7 @@ public final class CrystalAura extends Module {
             Vec3 at = Vec3.atBottomCenterOf(above);
             if (!mc.level.isEmptyBlock(above) || !reaches(p, new AABB(at, at).inflate(1, 0, 1).expandTowards(0, 2, 0))
                     || !mc.level.getEntities(null, new AABB(above).expandTowards(0, 1, 0)).isEmpty()) continue; // vanilla's own check
-            double damage = worth(p, target, at);
+            double damage = worth(p, target, at, most);
             if (damage <= most) continue;
             BlockPos base = pos.immutable();
             if (CombatRules.clearPoint(p, base, 0.49, hit -> hit.getBlockPos().equals(base)) == null) continue;
@@ -163,16 +166,27 @@ public final class CrystalAura extends Module {
         return crystal.distanceToSqr(p.getEyePosition()) < reach * reach && CombatRules.angle(p, crystal.getCenter()) <= fov.dbl();
     }
 
-    /** Damage to {@code target} from a crystal at {@code at}; 0 when it is too little, or too much for the player or a friend. */
-    private double worth(LocalPlayer p, Player target, Vec3 at) {
-        double damage = damage(target, at);
-        if (damage < minDamage.dbl() || Friends.inBlastRange(mc.level, at, BLAST)) return 0;
-        double self = damage(p, at);
+    /**
+     * Damage to {@code target} from a crystal at {@code at}; 0 when it is too little or not above {@code most}, or too much for
+     * the player or a friend. Tries the damage in full view first: that costs no ray, and cover only lowers it.
+     */
+    private double worth(LocalPlayer p, Player target, Vec3 at, double most) {
+        double ceiling = damage(target, at, 1);
+        if (ceiling < minDamage.dbl() || ceiling <= most) return 0;
+        double damage = damage(target, at, ServerExplosion.getSeenPercent(at, target));
+        if (damage < minDamage.dbl() || damage <= most || Friends.inBlastRange(mc.level, at, BLAST)) return 0;
+        double self = damage(p, at, ServerExplosion.getSeenPercent(at, p));
         return self > maxSelf.dbl() || antiSuicide.on() && self >= p.getHealth() + p.getAbsorptionAmount() ? 0 : damage;
     }
 
-    private static double damage(Player player, Vec3 at) {
+    /** A crystal at {@code at} would kill {@code p}, who has no totem in the offhand. */
+    static boolean deadly(LocalPlayer p, Vec3 at) {
+        return !p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+            && damage(p, at, ServerExplosion.getSeenPercent(at, p)) >= p.getHealth() + p.getAbsorptionAmount();
+    }
+
+    private static double damage(Player player, Vec3 at, double exposure) {
         if (player.distanceToSqr(at) > BLAST * BLAST) return 0;
-        return SafeAnchor.damage(player, at, BLAST, ServerExplosion.getSeenPercent(at, player), mc.level.damageSources().explosion(null, null));
+        return SafeAnchor.damage(player, at, BLAST, exposure, mc.level.damageSources().explosion(null, null));
     }
 }

@@ -58,6 +58,9 @@ public final class AutoHitCrystal extends Module {
     private final BoolSetting silentRotations = add(new BoolSetting("Silent Rotations", false)
         .desc("Keeps aiming at the obsidian and the crystal without moving the camera."));
 
+    private final BoolSetting antiSuicide = add(new BoolSetting("Anti Suicide", true)
+        .desc("No crystal that would kill you, unless a totem is in your offhand."));
+
     /** Toggle mode: the last press started a run. */
     private boolean toggled;
     /** This activation already did its job; wait for the next one. */
@@ -130,7 +133,7 @@ public final class AutoHitCrystal extends Module {
         }
         if (base == null) swap.back(p);
         if (!active || done) return;
-        if (base != null && (swap.stolen(p) || friendAtBase(base))) {
+        if (base != null && (swap.stolen(p) || friendAtBase(base) || deadlyAtBase(p))) {
             finish();
             return;
         }
@@ -183,6 +186,10 @@ public final class AutoHitCrystal extends Module {
         return !crystals.is(NONE) && Friends.inBlastRange(mc.level, Vec3.atBottomCenterOf(pos.above()), BLAST_RANGE);
     }
 
+    private boolean deadlyAtBase(LocalPlayer p) {
+        return antiSuicide.on() && !crystals.is(NONE) && CrystalAura.deadly(p, Vec3.atBottomCenterOf(base.above()));
+    }
+
     private boolean begin(BlockPos pos, int count) {
         if (friendAtBase(pos)) return false;
         base = pos.immutable();
@@ -197,9 +204,8 @@ public final class AutoHitCrystal extends Module {
         EndCrystal crystal = crystalOnBase();
         if (crystal != null) {
             if (crystal.getId() == hitId || !(mc.hitResult instanceof EntityHitResult hit) || hit.getEntity() != crystal) return;
-            // The red hurt flash lasts exactly as long as the enemy's damage immunity.
             if (Friends.inBlastRange(mc.level, crystal.position(), BLAST_RANGE)) { finish(); return; }
-            if (perfectTiming.on() && playerNear(crystal.position(), o -> o.hurtTime > 0)) return;
+            if (perfectTiming.on() && playerNear(crystal.position(), o -> !CombatRules.vulnerable(p, o))) return;
             mc.gameMode.attack(p, crystal);
             p.swing(InteractionHand.MAIN_HAND);
             hitId = crystal.getId();
@@ -271,7 +277,7 @@ public final class AutoHitCrystal extends Module {
         return state.is(Blocks.OBSIDIAN) || state.is(Blocks.BEDROCK);
     }
 
-    private static boolean playerNear(Vec3 pos, Predicate<Player> test) {
+    static boolean playerNear(Vec3 pos, Predicate<Player> test) {
         for (Player other : mc.level.players())
             if (other != mc.player && other.distanceToSqr(pos) <= NEARBY * NEARBY && !Friends.has(other)
                     && test.test(other) && !AntiBot.isBot(other)) return true;

@@ -40,7 +40,8 @@ abstract class AutoHit extends Module {
         delay = add(CombatRules.ms("Delay", 0, 500).desc("Random time between the hit being possible and the hit."));
         onlyVulnerable = add(new BoolSetting("Only Vulnerable", true)
             .desc("Waits while the player still takes no damage from the last hit."));
-        crits = add(new BoolSetting("Wait For Crits", false).desc("In a jump, waits until you fall."));
+        crits = add(new BoolSetting("Wait For Crits", false)
+            .desc("In a jump, waits until you fall with a charged weapon and lets go of W for a tick: a sprint hit is no crit."));
         shieldCheck = add(new BoolSetting("Shield Check", true).desc("Does not hit a raised shield that faces you. AutoShieldBreaker, if on, breaks it."));
         weaponOnly = add(new BoolSetting("Only With Weapon", true).desc("Only with a sword, axe, mace or trident in hand."));
         holding = add(new BoolSetting("While Holding Attack", false).desc("Only while you hold the attack key."));
@@ -77,7 +78,10 @@ abstract class AutoHit extends Module {
             return;
         }
         if (hitAt < 0) hitAt = tick + CombatRules.ticks(delay);
-        if (tick < hitAt) return;
+        if (tick < hitAt) {
+            if (crits.on() && !p.onGround()) KeyTaps.letGo = 1; // a sprint that starts again would cost the crit
+            return;
+        }
         hitAt = -1;
         struck = target;
         struckAt = tick;
@@ -94,7 +98,17 @@ abstract class AutoHit extends Module {
         boolean smash = p.getMainHandItem().is(Items.MACE) && AutoMace.canSmash(p);
         return (smash || p.getAttackStrengthScale(0.5f) * 100 >= charge.flt())
             && (!onlyVulnerable.on() || CombatRules.vulnerable(p, target) && !(target == struck && tick - struckAt < IMMUNE))
-            && (!crits.on() || HitSelect.critOrGround(p))
-            && !(shieldCheck.on() && AutoShieldBreaker.shielded(p, target));
+            && !(shieldCheck.on() && AutoShieldBreaker.shielded(p, target))
+            && (!crits.on() || smash || critNow(p)); // last: it lets go of W
+    }
+
+    /** Falling, charged and not sprinting, as vanilla wants it. Where no crit is possible the hit does not wait. */
+    private static boolean critNow(LocalPlayer p) {
+        if (!HitSelect.critOrGround(p)) return false;
+        if (p.onGround() || p.isInWater() || p.onClimbable() || p.isPassenger() || p.getAbilities().flying) return true;
+        if (p.getAttackStrengthScale(0.5f) <= 0.9f) return false;
+        if (!p.isSprinting()) return true;
+        KeyTaps.letGo = 1; // ends the sprint in this tick, the hit goes out in the next
+        return false;
     }
 }

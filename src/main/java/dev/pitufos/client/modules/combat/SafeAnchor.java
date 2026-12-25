@@ -139,6 +139,13 @@ public final class SafeAnchor extends Module {
         return true;
     }
 
+    /** This anchor would kill {@code p}, who has no totem in the offhand. */
+    static boolean deadly(LocalPlayer p, BlockPos anchor) {
+        if (mc.level.dimension() == Level.NETHER || p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return false;
+        instance.castRays(p, anchor);
+        return instance.damage(p, anchor, instance.openRays.size()) >= p.getHealth() + p.getAbsorptionAmount();
+    }
+
     private Item coverItem() { return block.is(GLOWSTONE) ? Items.GLOWSTONE : Items.OBSIDIAN; }
 
     /** The client shows a cover block the server may still refuse. */

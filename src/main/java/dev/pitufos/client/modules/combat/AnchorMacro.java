@@ -60,6 +60,8 @@ public final class AnchorMacro extends Module {
     private final RangeSetting switchBackDelay = add(delay("Switch Back Delay", "Wait before returning to the anchor slot."));
     private final BoolSetting protectLoot = add(new BoolSetting("Protect Loot", true)
         .desc("Does not detonate near dropped armor, swords or totems."));
+    private final BoolSetting antiSuicide = add(new BoolSetting("Anti Suicide", true)
+        .desc("Does not detonate an anchor that would kill you, unless a totem is in your offhand."));
     private final BoolSetting pauseOnKill = add(new BoolSetting("Pause On Kill", false)
         .desc("Pauses when another loaded player dies, at any distance."));
     private final NumberSetting pauseDelay = add(new NumberSetting("Pause Delay", 2, 0.5, 10, 0.5).suffix(" s")
@@ -157,6 +159,10 @@ public final class AnchorMacro extends Module {
             int slot = explosionSlot(p, explosionSlot.intValue() - 1);
             if (protectLoot.on() && lootNear(pos)) {
                 mc.player.sendOverlayMessage(Component.literal("Protect Loot: not detonating near dropped gear"));
+                return;
+            }
+            if (antiSuicide.on() && SafeAnchor.deadly(p, pos)) {
+                mc.player.sendOverlayMessage(Component.literal("Anti Suicide: this anchor would kill you"));
                 return;
             }
             // Vanilla does not detonate while the other hand could still charge the anchor.

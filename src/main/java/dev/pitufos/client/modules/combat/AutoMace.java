@@ -9,6 +9,7 @@ import dev.pitufos.client.setting.*;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 
 /**
  * While falling next to another player, pulls a mace out of the hotbar so the
@@ -91,7 +92,7 @@ public class AutoMace extends Module {
 
     @Override public void onTick() {
         LocalPlayer p = mc.player;
-        if (p == null || mc.level == null || p.isUsingItem() || Combo.busy()) return; // a swap would end a spear charge
+        if (p == null || mc.level == null || p.isUsingItem() || Combo.busy() || swap.pending()) return; // a swap would end a spear charge
 
         if (previousSlot != -1 && p.onGround()) {
             // landed: give the smash a moment, then restore the old slot
@@ -116,7 +117,7 @@ public class AutoMace extends Module {
         if (p.getInventory().getSelectedSlot() >= 0 && p.getMainHandItem().is(Items.MACE)) return;
         if (closest(p) == null) return;
 
-        int slot = findMace(p);
+        int slot = HitSwap.mace(p, Enchantments.DENSITY, false);
         if (slot == -1) return;
         if (previousSlot == -1) previousSlot = p.getInventory().getSelectedSlot();
         p.getInventory().setSelectedSlot(slot);
@@ -131,7 +132,7 @@ public class AutoMace extends Module {
             if (ignoreTeam.on() && self.isAlliedTo(other)) continue;
             if (onlyBelow.on() && other.getY() >= self.getY()) continue;
             double d2 = self.distanceToSqr(other);
-            if (d2 > r2 || AntiBot.isBot(other)) continue;
+            if (d2 > r2 || AntiBot.isBot(other) || autoHit.is(SILENT) && !self.hasLineOfSight(other)) continue;
             r2 = d2;
             best = other;
         }
@@ -140,19 +141,27 @@ public class AutoMace extends Module {
 
     static boolean canSmash(LocalPlayer p) { return p.fallDistance > SMASH_FALL && !p.isFallFlying(); }
 
-    /** Smashes the enemy under the crosshair with a hotbar mace; false while there is none or {@code fallen} is too little. */
+    /** The shield the axe hit last. An id, because a player keeps its whole world in memory. */
+    private static int axedId = -1, axedAt;
+
+    /**
+     * Smashes the enemy under the crosshair with the best hotbar mace, or first breaks their shield with an axe: a blocked
+     * smash is lost. True once the smash is sent; until then the caller asks again every tick.
+     */
     static boolean smash(LocalPlayer p, SlotSwap swap, double fallen) {
-        int mace = AnchorMacro.findInHotbar(p, Items.MACE);
+        int mace = HitSwap.mace(p, Enchantments.DENSITY, false);
         if (mace == AnchorMacro.NO_SLOT || fallen <= SMASH_FALL || p.isFallFlying()) return false;
         Player target = AutoShieldBreaker.crosshairPlayer(p);
         if (target == null) return false;
-        swap.to(p, mace);
+        // The client shows the shield for one more round trip after the axe hit.
+        int since = p.tickCount - axedAt;
+        boolean broken = target.getId() == axedId && since >= 0 && since <= CombatRules.late(p);
+        int axe = broken || !AutoShieldBreaker.shielded(p, target) ? AnchorMacro.NO_SLOT : AutoShieldBreaker.findAxe(p);
+        swap.to(p, axe == AnchorMacro.NO_SLOT ? mace : axe);
         AutoShieldBreaker.hit(p, target);
-        return true;
-    }
-
-    private int findMace(LocalPlayer p) {
-        for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(Items.MACE)) return i;
-        return -1;
+        if (axe == AnchorMacro.NO_SLOT) return true;
+        axedId = target.getId();
+        axedAt = p.tickCount;
+        return false;
     }
 }
