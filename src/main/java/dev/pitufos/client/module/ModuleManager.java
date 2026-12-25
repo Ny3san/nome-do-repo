@@ -201,6 +201,7 @@ public final class ModuleManager {
             }
             if (toggles && was != k.owner.isEnabled()) ConfigManager.saveSoon();
         }
+        KeybindSetting.clearTaps();
         for (Module m : modules) if (runs(m)) {
             try {
                 m.onTick();

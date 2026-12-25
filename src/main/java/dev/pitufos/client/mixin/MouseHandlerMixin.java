@@ -20,10 +20,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MouseHandler.class)
 abstract class MouseHandlerMixin {
     @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
-    private void pitufos$toggleFriend(long window, MouseButtonInfo button, int action, CallbackInfo ci) {
-        if (button.button() != GLFW.GLFW_MOUSE_BUTTON_MIDDLE) return;
+    private void pitufos$button(long window, MouseButtonInfo button, int action, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
         if (window != mc.getWindow().handle()) return;
+        if (action == GLFW.GLFW_PRESS) KeybindSetting.tapped(button.button());
+        if (button.button() != GLFW.GLFW_MOUSE_BUTTON_MIDDLE) return;
         KeybindSetting.middleClickConsumed = false;
         if (action != GLFW.GLFW_PRESS || !button.hasShiftDown() || mc.player == null
                 || mc.gui.screen() != null || mc.gui.overlay() != null || !mc.mouseHandler.isMouseGrabbed()

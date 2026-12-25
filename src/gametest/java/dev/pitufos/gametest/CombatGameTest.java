@@ -66,6 +66,7 @@ public final class CombatGameTest implements FabricClientGameTest {
             opponent = server.computeOnServer(s -> Opponent.join(s, "Opponent"));
             context.waitTicks(70); // players take no damage before their client has loaded
             String only = System.getenv().getOrDefault("PITUFOS_ONLY", "");
+            run(only, "Core", this::core);
             run(only, "WTap", this::wTap);
             run(only, "STap", this::sTap);
             run(only, "JumpReset", this::jumpReset);
@@ -98,6 +99,8 @@ public final class CombatGameTest implements FabricClientGameTest {
         if (!only.isEmpty() && !List.of(only.split(",")).contains(name)) return;
         try {
             test.run();
+            expect(PitufosClient.modules().crashes == 0, name + ": a module threw, see the log");
+            PitufosClient.modules().crashes = 0;
         } catch (Throwable t) {
             t.printStackTrace();
             expect(false, name + " threw " + t);
@@ -105,6 +108,52 @@ public final class CombatGameTest implements FabricClientGameTest {
     }
 
     // ---- scenarios
+
+    /** What every module relies on: an error in one stays there, and a key counts even if it is up again before the next tick. */
+    private void core() {
+        reset(START, 0, 0);
+        var modules = PitufosClient.modules();
+        for (int phase = 0; phase < 3; phase++) {
+            int at = phase;
+            Module broken = client(mc -> new Module("Broken", "", dev.pitufos.client.module.Category.MISC, "") {
+                @Override public void onPreTick() { if (at == 0) throw new IllegalStateException("test: tick start"); }
+                @Override public void onTick() { if (at == 1) throw new IllegalStateException("test: tick end"); }
+                @Override public void onRender3d(net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext ctx) {
+                    if (at == 2) throw new IllegalStateException("test: frame");
+                }
+            });
+            client(mc -> { modules.all().add(0, broken); broken.setEnabled(true); module("WTap").setEnabled(true); return null; });
+            context.waitTicks(5);
+            expect(!broken.isEnabled() && modules.crashes > 0, "Core: a module that throws stays on, phase " + phase);
+            expect(module("WTap").isEnabled(), "Core: the other modules went off, phase " + phase);
+            client(mc -> modules.all().remove(broken));
+            modules.crashes = 0;
+        }
+
+        Module sprint = module("Toggle Sprint");
+        client(mc -> { sprint.bind.set(GLFW.GLFW_KEY_G); return null; });
+        context.waitTicks(2);
+        for (int i = 1; i <= 2; i++) {
+            context.getInput().holdKey(GLFW.GLFW_KEY_G);
+            context.getInput().releaseKey(GLFW.GLFW_KEY_G);
+            context.waitTicks(3);
+            expect(sprint.isEnabled() == (i == 1), "Core: tap " + i + " of a bind, between two ticks, was lost");
+        }
+        context.getInput().holdKey(GLFW.GLFW_KEY_G);
+        context.waitTicks(5);
+        expect(sprint.isEnabled(), "Core: a held bind toggled more than once");
+        context.getInput().releaseKey(GLFW.GLFW_KEY_G);
+        client(mc -> { sprint.bind.set(-1); sprint.setEnabled(false); return null; });
+
+        // Freecam flies with the player's keys; what the modules do to them is for the player only.
+        client(mc -> { sprint.setEnabled(true); module("Freecam").setEnabled(true); return null; });
+        context.getInput().holdKey(o -> o.keyUp);
+        context.waitTicks(3);
+        boolean boosted = client(mc -> ((net.minecraft.client.player.KeyboardInput) read(module("Freecam"), "controls")).keyPresses.sprint());
+        expect(!boosted, "Core: ToggleSprint also boosts Freecam");
+        context.getInput().releaseKey(o -> o.keyUp);
+        client(mc -> { module("Freecam").setEnabled(false); sprint.setEnabled(false); return null; });
+    }
 
     /** Runs at the opponent, hits, and hits again 12 ticks later. Returns how many hits had the sprint knockback. */
     private long sprintHits(String module, StringBuilder keys) {

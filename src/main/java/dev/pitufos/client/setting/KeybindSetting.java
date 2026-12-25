@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.pitufos.client.module.Module;
+import java.util.BitSet;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
@@ -13,6 +14,8 @@ import org.lwjgl.glfw.GLFW;
 public class KeybindSetting extends Setting<Integer> {
     /** A Shift + middle click on a player belongs to Friends until the button is released. */
     public static boolean middleClickConsumed;
+    /** Keys that went down since the last tick, so a tap shorter than a tick still counts. */
+    private static final BitSet TAPS = new BitSet();
     /** Null for a key that belongs to the client itself. */
     public final Module owner;
     public final Runnable action;
@@ -23,6 +26,10 @@ public class KeybindSetting extends Setting<Integer> {
         this.owner = owner;
         this.action = action;
     }
+
+    public static void tapped(int key) { if (key >= 0) TAPS.set(key); }
+    /** Once per tick, after every bind was asked. */
+    public static void clearTaps() { TAPS.clear(); }
 
     public boolean isDown() {
         int key = get();
@@ -35,7 +42,9 @@ public class KeybindSetting extends Setting<Integer> {
 
     /** Call once per tick; true on the tick the key goes down. A key already held when {@code active} starts does not count. */
     public boolean pressed(boolean active) {
-        boolean down = !active || isDown();
+        int key = get();
+        boolean tap = key >= 0 && TAPS.get(key) && !(key == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && middleClickConsumed);
+        boolean down = !active || tap || isDown();
         boolean pressed = active && down && !wasDown;
         wasDown = down;
         return pressed;
