@@ -176,8 +176,11 @@ public final class CrystalAura extends Module {
         if (ceiling < minDamage.dbl() || ceiling <= most) return 0;
         double damage = damage(target, at, ServerExplosion.getSeenPercent(at, target));
         if (damage < minDamage.dbl() || damage <= most || Friends.inBlastRange(mc.level, at, BLAST)) return 0;
-        double self = damage(p, at, ServerExplosion.getSeenPercent(at, p));
-        return self > maxSelf.dbl() || antiSuicide.on() && self >= p.getHealth() + p.getAbsorptionAmount() ? 0 : damage;
+        return tooMuch(p, damage(p, at, 1)) && tooMuch(p, damage(p, at, ServerExplosion.getSeenPercent(at, p))) ? 0 : damage;
+    }
+
+    private boolean tooMuch(LocalPlayer p, double self) {
+        return self > maxSelf.dbl() || antiSuicide.on() && self >= p.getHealth() + p.getAbsorptionAmount();
     }
 
     /** A crystal at {@code at} would kill {@code p}, who has no totem in the offhand. */
