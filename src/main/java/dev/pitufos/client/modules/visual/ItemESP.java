@@ -23,7 +23,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
@@ -72,7 +71,7 @@ public final class ItemESP extends Module {
     private boolean groundItem;
 
     public ItemESP() {
-        super("ItemESP", "Highlights selected blocks and drops. Aim at a box to inspect it.", Category.VISUAL, "ESP");
+        super("ItemESP", "Block ESP too: highlights the blocks and drops you pick. Aim at a box to inspect it.", Category.VISUAL, "ESP");
         color.visibleWhen(() -> !perItem.on());
         ghosts.visibleWhen(placed::on);
         opacity.visibleWhen(() -> !style.is("Outline"));
@@ -105,8 +104,11 @@ public final class ItemESP extends Module {
             Item item = BuiltInRegistries.ITEM.getValue(key);
             Selection selection = new Selection(new ItemStack(item), items.color(id));
             wantedItems.put(item, selection);
-            Block block = Block.byItem(item);
-            if (block != Blocks.AIR) wantedBlocks.put(block, selection);
+        }
+        // Several blocks can share one item, as torches on a wall and on the ground do.
+        for (Block block : BuiltInRegistries.BLOCK) {
+            Selection selection = wantedItems.get(block.asItem());
+            if (selection != null) wantedBlocks.put(block, selection);
         }
         ticks = 0;
     }

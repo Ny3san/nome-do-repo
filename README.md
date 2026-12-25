@@ -66,17 +66,23 @@ Every category is split into sections; in Combat each one is a game mode. Crysta
 | Pearl Catch | Spear x Mace | bind | throws a pearl up and a wind charge into it: you arrive 10 blocks up or higher, `Wind Charge Delay` adds height and `Angle` distance | needs open sky; Minecraft's random spread can make the charge miss |
 | Quick Throw | Spear x Mace | one key per item | throws a pearl, wind charge or splash potion where you look and goes back to your slot | |
 | Auto Cobweb | UHC | bind | one try to put a cobweb at the feet of the player you look at, or up to 1 block below | says so when no spot is reachable |
+| Auto Drain | UHC | your crosshair on a water or lava source | scoops it with an empty bucket from the hotbar and goes back to your slot; `Keep Own` leaves what you poured | you aim; flowing water cannot be scooped |
+| Auto Pot | UHC | your health at or below `Health` | throws one splash potion of healing at your feet and goes back to your slot; the next one only after that one landed | hotbar potions only |
 | Jump Reset | Sword | a hit knocks you back | jumps in the same tick; Training only measures your timing | helps while you run at the attacker, not while standing |
 | Kb Displacement | Sword | charged sprint hit | sends the sprint knockback to one side, or towards you at 180° | your hit lands one tick later; above 60° you step that way for that tick |
 | WTap | Sword | sprint hit on a player | lets go of W for `Hold Length` | |
 | STap | Sword | hit on a player | presses S for `Hold Length` | |
+| Aim Assist | Sword | your mouse moves near a player | helps the camera onto the player at `Speed` or slower, and stops there | does nothing while the mouse is still; the turn itself can be detected |
 | Hit Select | Sword | your click on a player | drops clicks that would deal no damage, or that come on the way up of a jump | |
 | Triggerbot | Sword | a player under your crosshair | hits at once and again when the last hit wears off; `Wait For Charge` at 100% keeps full damage; breaks shields with Auto Shield Breaker on | you aim; not with a spear |
 | Silent Aura | Sword | a player in `Aim Range` and `FOV` | turns without moving your camera and hits | hits only in Minecraft's own reach; the turn itself can be detected |
 | Hit Swap | Spear x Mace | your click on a player | hits with an axe on a shield, a Density mace in a fall, else a Breach mace | the server decides the damage of a swapped hit |
 | Crystal Aura | Crystal | an enemy in `Target Range` | places and breaks the crystal that hurts them most within `Max Self Damage` | places no obsidian; crystals only where you could also hit them (3 blocks) |
+| Auto Anchor | Crystal | an enemy in `Target Range` | places, charges and detonates anchors within `Max Self Damage`, one step per tick | turn Safe Anchor on for the cover block; Crystal Aura goes first; waits while you hold right click |
+| Double Hand | Crystal | a crystal or charged anchor near you would kill | holds a hotbar totem in your main hand until the danger is over | sees only explosions that can happen next to you now |
+| Anti Misclick | Crystal | your right click | drops clicks that open an ender chest, put glowstone on the ground or charge an anchor twice | |
 
-**Bind Mode** in Safe Anchor, Crystal Aura, Triggerbot, Silent Aura and Freecam chooses between switching the module with its key and running it only while you hold the key.
+**Bind Mode** in Safe Anchor, Auto Anchor, Crystal Aura, Triggerbot, Silent Aura, Aim Assist, Freecam and Free Look chooses between switching the module with its key and running it only while you hold the key.
 
 - **Over Totem → Hotbar Refill** (off) moves a totem from the hotbar to the offhand whenever the offhand is empty. It costs your attack charge, as the F key does.
 - **Anti Suicide** in Crystal Aura, Anchor Macro and Auto Hit Crystal (on) skips an explosion that would kill you. In the last two, a totem in your offhand counts as safe.
@@ -98,7 +104,10 @@ Times are in milliseconds. The game acts once per tick (50 ms), so they round up
 | Trajectories | Visual | Path and landing spot of the arrow, trident, pearl, potion or wind charge in your hand, and of pearls already in the air (**Pearls In Flight**). No water drag, and only the middle arrow of Multishot. |
 | Player ESP | Visual / ESP | **Totem Pops**: the `-2` behind a name means two totems lost since that player last died. Counts only while the module is on. |
 | Storage ESP | Visual / ESP | **Machines** (off) also marks furnaces, dispensers, droppers, crafters and brewing stands. |
+| Item ESP | Visual / ESP | Also the Block ESP: pick any block under **Items**, each with its own color, and it shows through walls. |
 | Freecam | Visual / World | **Stop When Hit** (on) returns to your body on any damage, also from hunger or poison. |
+| Free Look | Visual / World | Hold its key to look around while your player keeps facing, walking and hitting the old way. **Third Person** (on) shows you from behind. |
+| View Model | Visual / Appearance | Position, angle and size of the items in your hands. **Swing Speed** changes only the swing you see. |
 | Durability Numbers | Visual | `Durability: 1234 / 1561 (79%)` in tooltips. |
 | No Blindness / No Nausea | Visual | Removes the screen effects. The potion effect itself stays. |
 

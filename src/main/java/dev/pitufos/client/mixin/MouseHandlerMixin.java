@@ -2,6 +2,8 @@ package dev.pitufos.client.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import dev.pitufos.client.config.Friends;
+import dev.pitufos.client.modules.combat.AimAssist;
+import dev.pitufos.client.modules.visual.FreeLook;
 import dev.pitufos.client.modules.visual.Freecam;
 import dev.pitufos.client.setting.KeybindSetting;
 import net.minecraft.client.Minecraft;
@@ -46,7 +48,15 @@ abstract class MouseHandlerMixin {
         target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
     private boolean pitufos$turn(LocalPlayer player, double dx, double dy) {
         Freecam camera = Freecam.active();
-        if (camera == null) return true;
+        FreeLook view = FreeLook.active();
+        if (view != null) {
+            view.turn(dx, dy);
+            return false;
+        }
+        if (camera == null) {
+            if (dx != 0 || dy != 0) AimAssist.mouseMoved(player);
+            return true;
+        }
         camera.turn(dx, dy);
         return false;
     }

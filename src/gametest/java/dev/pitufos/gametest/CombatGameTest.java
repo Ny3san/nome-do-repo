@@ -7,12 +7,14 @@ import dev.pitufos.client.config.Profiles;
 import dev.pitufos.client.gui.ClickGuiScreen;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.setting.BoolSetting;
+import dev.pitufos.client.setting.ItemListSetting;
 import dev.pitufos.client.setting.ModeSetting;
 import dev.pitufos.client.setting.NumberSetting;
 import dev.pitufos.client.setting.RangeSetting;
 import dev.pitufos.client.setting.Setting;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -82,17 +84,24 @@ public final class CombatGameTest implements FabricClientGameTest {
             run(only, "PearlGrappling", this::pearlGrappling);
             run(only, "PearlCatch", this::pearlCatch);
             run(only, "QuickThrow", this::quickThrow);
+            run(only, "AutoDrain", this::autoDrain);
+            run(only, "AutoPot", this::autoPot);
+            run(only, "AimAssist", this::aimAssist);
             run(only, "Triggerbot", this::triggerbot);
             run(only, "SilentAura", this::silentAura);
             run(only, "HitSelect", this::hitSelect);
             run(only, "HitSwap", this::hitSwap);
             run(only, "AutoMace", this::autoMace);
             run(only, "CrystalAura", this::crystalAura);
+            run(only, "AutoAnchor", this::autoAnchor);
+            run(only, "DoubleHand", this::doubleHand);
+            run(only, "AntiMisclick", this::antiMisclick);
             run(only, "OverTotem", this::overTotem);
             run(only, "AntiSuicide", this::antiSuicide);
             run(only, "Friends", this::friends);
             run(only, "Profiles", this::profiles);
             run(only, "Visuals", this::visuals);
+            run(only, "Views", this::views);
             run(only, "Interruptions", this::interruptions);
             run(only, "Menu", this::menu);
             run(only, "MenuV2", this::menuV2);
@@ -562,6 +571,79 @@ public final class CombatGameTest implements FabricClientGameTest {
             }
             result("QuickThrow, on " + on + ": left " + count(1) + ", " + count(2) + ", " + count(3));
             expect(count(1) == (on ? 15 : 16) && count(2) == (on ? 15 : 16) && count(3) == (on ? 0 : 1), "QuickThrow, on " + on);
+        }
+    }
+
+    private void autoDrain() {
+        for (String run : new String[] {"water", "lava", "own water", "lava off"}) {
+            reset(START, 0, 0);
+            give(0, Items.DIAMOND_SWORD);
+            give(1, Items.BUCKET);
+            if (run.endsWith("off")) set("AutoDrain", "Lava", false);
+            aim(new Vec3(0.5, FLOOR + 0.2, 2.5));
+            enable("AutoDrain");
+            if (run.equals("own water")) {
+                give(2, Items.WATER_BUCKET);
+                client(mc -> { mc.player.getInventory().setSelectedSlot(2); return null; });
+                context.waitTicks(2);
+                context.getInput().pressKey(o -> o.keyUse);
+            } else server.runCommand("setblock 0 -60 2 " + (run.startsWith("lava") ? "lava" : "water"));
+            context.waitTicks(8);
+            boolean source = server.computeOnServer(s -> s.overworld().getFluidState(new BlockPos(0, FLOOR, 2)).isSource());
+            String slots = server.computeOnServer(s -> me(s).getInventory().getItem(1) + ", " + me(s).getInventory().getItem(2));
+            result("AutoDrain, " + run + ": source left " + source + ", buckets " + slots + ", slot " + slot());
+            boolean drains = !run.startsWith("own") && !run.endsWith("off");
+            expect(source != drains && slot() == (run.startsWith("own") ? 2 : 0), "AutoDrain, " + run + ": source left " + source + ", slot " + slot());
+        }
+    }
+
+    private void autoPot() {
+        for (String run : new String[] {"standing", "running", "healthy", "one is not enough", "harming only"}) {
+            reset(START, 0, -30);
+            give(0, Items.DIAMOND_SWORD);
+            boolean harming = run.startsWith("harming");
+            for (int i = 1; i <= 3; i++) give(i, net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.SPLASH_POTION,
+                harming ? net.minecraft.world.item.alchemy.Potions.HARMING : net.minecraft.world.item.alchemy.Potions.STRONG_HEALING));
+            float health = run.equals("healthy") ? 12 : run.startsWith("one") ? 1 : 6;
+            onServer(me -> {
+                me.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
+                me.setHealth(20);
+                me.getFoodData().setFoodLevel(10); // no regeneration
+            });
+            if (run.equals("running")) context.getInput().holdKey(o -> o.keyUp);
+            context.waitTicks(5);
+            enable("AutoPot");
+            onServer(me -> me.setHealth(health));
+            context.waitTicks(35);
+            context.getInput().releaseKey(o -> o.keyUp);
+            int left = count(1) + count(2) + count(3);
+            float now = server.computeOnServer(s -> me(s).getHealth());
+            result("AutoPot, " + run + ": from " + health + " to " + now + " health, " + left + " of 3 left, slot " + slot());
+            int used = run.equals("healthy") || harming ? 0 : run.startsWith("one") ? 2 : 1;
+            expect(left == 3 - used && (used == 0 || now > 10) && slot() == 0, "AutoPot, " + run + ": " + left + " left, health " + now);
+        }
+    }
+
+    private void aimAssist() {
+        for (String run : new String[] {"mouse still", "mouse moves", "module off", "no weapon", "outside FOV", "to the middle"}) {
+            reset(START, 0, 0);
+            give(0, run.equals("no weapon") ? Items.STICK : Items.DIAMOND_SWORD);
+            opponentAt(0.5, FLOOR, 3.2);
+            aim(shown());
+            float off = run.equals("outside FOV") ? 80 : 30;
+            client(mc -> { mc.player.setYRot(mc.player.getYRot() + off); return null; });
+            if (run.equals("to the middle")) set("AimAssist", "Stop On Player", false);
+            if (!run.equals("module off")) enable("AimAssist");
+            context.waitTicks(3);
+            for (int i = 0; i < 40; i++) { // to and fro, so the mouse alone changes nothing
+                if (!run.equals("mouse still")) context.getInput().moveCursor(i % 2 == 0 ? 2 : -2, 0);
+                context.waitTick();
+            }
+            double angle = client(mc -> (double) Math.abs(net.minecraft.util.Mth.wrapDegrees(mc.player.getYRot()))); // the opponent stands at yaw 0
+            boolean on = client(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult);
+            result("AimAssist, " + run + ": " + String.format(Locale.ROOT, "%.1f", angle) + " degrees off the middle, crosshair on the player " + on);
+            boolean helps = run.equals("mouse moves") || run.equals("to the middle");
+            expect(on == helps && (helps || angle > off - 2) && (!run.equals("to the middle") || angle < 2), "AimAssist, " + run + ": " + angle);
         }
     }
 
@@ -1086,6 +1168,118 @@ public final class CombatGameTest implements FabricClientGameTest {
         }
     }
 
+    private void enable(String name) { client(mc -> { module(name).setEnabled(true); return null; }); }
+
+    private long blasts() { return hits().stream().filter(h -> h.source().contains("explosion") || h.source().contains("espawn")).count(); }
+
+    private void autoAnchor() {
+        for (String run : new String[] {"with cover", "no cover", "no armor", "anchor stands", "no glowstone"}) {
+            reset(START, 0, 0);
+            server.runCommand("difficulty normal");
+            give(0, Items.DIAMOND_SWORD);
+            give(4, new ItemStack(Items.RESPAWN_ANCHOR, 16));
+            if (!run.equals("no glowstone")) give(5, new ItemStack(Items.GLOWSTONE, 64));
+            if (!run.equals("no armor")) blastArmor();
+            opponentAt(0.5, FLOOR, 5);
+            server.runOnServer(s -> opponent.getAttribute(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE).setBaseValue(1));
+            if (run.equals("anchor stands")) {
+                server.runCommand("setblock 1 -60 4 respawn_anchor");
+                set("AutoAnchor", "Place", false);
+            }
+            context.waitTicks(5);
+            if (run.equals("with cover")) {
+                enable("Safe Anchor");
+                enable("AntiMisclick"); // lets the modules click
+            }
+            enable("AutoAnchor");
+            context.waitTicks(40);
+            long blasts = blasts();
+            int left = server.computeOnServer(s -> me(s).getInventory().getItem(4).getCount());
+            float lost = server.computeOnServer(s -> 1000 - me(s).getHealth());
+            client(mc -> { module("AutoAnchor").setEnabled(false); return null; });
+            context.waitTicks(3);
+            result("AutoAnchor, " + run + ": " + blasts + " explosions, " + left + " of 16 anchors left, own damage " + lost + ", slot " + slot());
+            if (run.equals("no armor") || run.equals("no glowstone")) expect(left == 16 && blasts == 0, "AutoAnchor, " + run + ": used an anchor");
+            else expect(blasts >= (run.equals("anchor stands") ? 1 : 3), "AutoAnchor, " + run + ": " + blasts + " explosions");
+            expect(slot() == 0, "AutoAnchor: slot not restored");
+        }
+    }
+
+    private void doubleHand() {
+        for (String run : new String[] {"crystal", "far crystal", "obsidian, enemy with crystals", "obsidian, enemy without", "charged anchor", "empty anchor", "crystal, right click held"}) {
+            reset(START, 0, 0);
+            server.runCommand("difficulty normal");
+            give(0, Items.DIAMOND_SWORD);
+            give(3, Items.TOTEM_OF_UNDYING);
+            onServer(me -> {
+                me.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
+                me.setHealth(20);
+                me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            });
+            opponentAt(0.5, FLOOR, 5);
+            boolean held = run.endsWith("held");
+            enable("DoubleHand");
+            if (held) context.getInput().holdKey(o -> o.keyUse);
+            if (run.startsWith("obsidian")) server.runCommand("setblock 2 -61 2 obsidian");
+            if (run.endsWith("with crystals")) server.runOnServer(s -> opponent.getInventory().setItem(opponent.getInventory().getSelectedSlot(), new ItemStack(Items.END_CRYSTAL)));
+            if (run.startsWith("crystal")) server.runCommand("summon end_crystal 2.5 -60 2.5");
+            if (run.startsWith("far")) server.runCommand("summon end_crystal 9.5 -60 9.5");
+            if (run.endsWith("anchor")) server.runCommand("setblock 2 -60 1 respawn_anchor[charges=" + (run.startsWith("charged") ? 1 : 0) + "]");
+            context.waitTicks(5);
+            int during = slot();
+            context.getInput().releaseKey(o -> o.keyUse);
+            server.runCommand("kill @e[type=end_crystal]");
+            server.runCommand("fill -3 -60 -3 3 -59 3 air");
+            server.runOnServer(s -> opponent.getInventory().clearContent());
+            context.waitTicks(6);
+            boolean danger = run.equals("crystal") || run.endsWith("with crystals") || run.startsWith("charged");
+            result("DoubleHand, " + run + ": slot " + during + ", then " + slot());
+            expect(during == (danger ? 3 : 0) && slot() == 0, "DoubleHand, " + run + ": slot " + during + ", then " + slot());
+        }
+    }
+
+    private void antiMisclick() {
+        for (boolean on : new boolean[] {false, true}) {
+            reset(START, 0, 0);
+            client(mc -> { module("AntiMisclick").setEnabled(on); return null; });
+            give(0, Items.DIAMOND_SWORD);
+            give(1, new ItemStack(Items.GLOWSTONE, 8));
+            give(2, Items.BREAD);
+            server.runCommand("setblock 0 -60 2 ender_chest");
+            aim(new Vec3(0.5, FLOOR + 0.5, 2.5));
+            context.waitTicks(3);
+            boolean sword = opens(), bread = false;
+            client(mc -> { mc.player.getInventory().setSelectedSlot(2); return null; });
+            if (on) bread = opens();
+            client(mc -> { mc.player.getInventory().setSelectedSlot(1); return null; });
+            server.runCommand("setblock 0 -60 2 respawn_anchor");
+            context.waitTicks(3);
+            for (int i = 0; i < 3; i++) {
+                context.getInput().pressKey(o -> o.keyUse);
+                context.waitTicks(6);
+            }
+            int charges = server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(0, FLOOR, 2)).getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE));
+            server.runCommand("setblock 0 -60 2 air");
+            aim(new Vec3(0.5, FLOOR, 2.5));
+            context.waitTicks(3);
+            context.getInput().pressKey(o -> o.keyUse);
+            context.waitTicks(4);
+            boolean loose = server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(0, FLOOR, 2)).is(Blocks.GLOWSTONE));
+            result("AntiMisclick " + on + ": chest opens with sword " + sword + ", with bread " + bread + ", charges " + charges + ", loose glowstone " + loose);
+            expect(on ? !sword && bread && charges == 1 && !loose : sword && charges == 3 && loose, "AntiMisclick " + on);
+        }
+    }
+
+    /** A right click opens a screen, which is closed again. */
+    private boolean opens() {
+        context.getInput().pressKey(o -> o.keyUse);
+        context.waitTicks(5);
+        boolean open = client(mc -> mc.gui.screen() != null);
+        client(mc -> { if (open) mc.player.closeContainer(); return null; });
+        context.waitTicks(3);
+        return open;
+    }
+
     private void blastArmor() {
         ItemStack[] set = {enchanted(Items.NETHERITE_HELMET, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_CHESTPLATE, Enchantments.BLAST_PROTECTION, 4),
             enchanted(Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION, 4)};
@@ -1275,6 +1469,61 @@ public final class CombatGameTest implements FabricClientGameTest {
         client(mc -> { module("Trajectories").setEnabled(false); return null; });
     }
 
+    /** Free Look, View Model, and the blocks of Item ESP. */
+    private void views() {
+        reset(START, 0, 0);
+        give(0, Items.DIAMOND_SWORD);
+        onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
+        context.waitTicks(5);
+        enable("FreeLook");
+        context.getInput().moveCursor(300, 60);
+        context.waitTicks(3);
+        float body = client(mc -> mc.player.getYRot()), camera = client(mc -> mc.gameRenderer.mainCamera().yRot());
+        boolean behind = client(mc -> !mc.options.getCameraType().isFirstPerson());
+        client(mc -> { module("FreeLook").setEnabled(false); return null; });
+        context.waitTicks(3);
+        float after = client(mc -> mc.gameRenderer.mainCamera().yRot());
+        boolean first = client(mc -> mc.options.getCameraType().isFirstPerson());
+        result("FreeLook: body " + body + ", camera " + camera + ", from behind " + behind + "; off: camera " + after + ", first person " + first);
+        expect(body == 0 && Math.abs(camera) > 10 && behind && after == 0 && first, "FreeLook");
+
+        shot("viewmodel-off");
+        int usual = swingTicks();
+        for (var value : Map.of("Position X", 0.1, "Position Y", 0.15, "Position Z", -0.3, "Roll", 25, "Item Size", 0.7, "Offhand Size", 0.4, "Swing Speed", 3).entrySet())
+            set("ViewModel", value.getKey(), value.getValue());
+        enable("ViewModel");
+        context.waitTicks(3);
+        shot("viewmodel-on");
+        int fast = swingTicks();
+        client(mc -> { module("ViewModel").setEnabled(false); module("ViewModel").resetSettings(); return null; });
+        result("ViewModel: swing " + usual + " ticks, at 3x " + fast);
+        expect(usual >= 5 && fast <= 3, "ViewModel: swing " + usual + " and " + fast + " ticks");
+
+        server.runCommand("setblock 0 -59 4 stone");
+        server.runCommand("setblock 0 -59 3 wall_torch[facing=north]");
+        server.runCommand("setblock 2 -60 4 spawner");
+        ItemListSetting blocks = (ItemListSetting) module("ItemESP").settings.stream().filter(s -> s instanceof ItemListSetting).findFirst().orElseThrow();
+        client(mc -> { blocks.toggle("minecraft:torch"); blocks.toggle("minecraft:spawner"); return null; });
+        enable("ItemESP");
+        context.waitTicks(60);
+        int marked = client(mc -> ((List<?>) read(module("ItemESP"), "blocks")).size());
+        shot("item-esp-blocks");
+        client(mc -> { module("ItemESP").setEnabled(false); blocks.reset(); return null; });
+        result("ItemESP: marks " + marked + " blocks, a torch on a wall and a spawner");
+        expect(marked == 2, "ItemESP: marks " + marked + " blocks");
+    }
+
+    /** How long the arm swings on the screen. */
+    private int swingTicks() {
+        client(mc -> { mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND); return null; });
+        int ticks = 0;
+        while (ticks < 20 && client(mc -> mc.player.swinging)) {
+            context.waitTick();
+            ticks++;
+        }
+        return ticks;
+    }
+
     private void interruptions() {
         waitingLunge();
         int during = slot();
@@ -1435,7 +1684,7 @@ public final class CombatGameTest implements FabricClientGameTest {
         point(5, 5);
         shot("v2-combat");
         menuCost("Menu v2, combat");
-        Module first = client(mc -> (Module) ((List<?>) read(mc.gui.screen(), "listed")).get(1)); // AutoHitCrystal, below Over Totem
+        Module first = client(mc -> (Module) ((List<?>) read(mc.gui.screen(), "listed")).get(1)); // below Over Totem
         boolean before = first.isEnabled();
         clickAt(60, 78 + 15 + 12 + 29, 0);
         expect(first.isEnabled() != before, "MenuV2: a click did not switch " + first.name);

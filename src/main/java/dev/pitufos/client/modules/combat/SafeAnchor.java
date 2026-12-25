@@ -45,7 +45,7 @@ public final class SafeAnchor extends Module {
     /** Longest try to get the crosshair on the cover spot. */
     private static final int STALL_TICKS = 20;
     /** Twice the anchor's explosion power: the blast reaches this far. */
-    private static final double BLAST = 10;
+    static final double BLAST = 10;
 
     private static SafeAnchor instance;
     private static boolean covering;
@@ -141,9 +141,39 @@ public final class SafeAnchor extends Module {
 
     /** This anchor would kill {@code p}, who has no totem in the offhand. */
     static boolean deadly(LocalPlayer p, BlockPos anchor) {
-        if (mc.level.dimension() == Level.NETHER || p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return false;
+        return !p.getOffhandItem().is(Items.TOTEM_OF_UNDYING) && lethal(p, anchor, 0);
+    }
+
+    /** This anchor would leave {@code p} with {@code margin} health or less, totems aside. */
+    static boolean lethal(LocalPlayer p, BlockPos anchor, double margin) {
+        return mc.level.dimension() != Level.NETHER && damage(p, anchor) >= p.getHealth() + p.getAbsorptionAmount() - margin;
+    }
+
+    /** Damage {@code p} takes from an anchor at {@code anchor}, behind the blocks that stand now. */
+    static double damage(Player p, BlockPos anchor) {
         instance.castRays(p, anchor);
-        return instance.damage(p, anchor, instance.openRays.size()) >= p.getHealth() + p.getAbsorptionAmount();
+        return instance.damage(p, anchor, instance.openRays.size());
+    }
+
+    /** The same in full view: the most it can be. */
+    static double fullDamage(Player p, BlockPos anchor) {
+        Vec3 center = Vec3.atCenterOf(anchor);
+        return p.distanceToSqr(center) > BLAST * BLAST ? 0 : damage(p, center, BLAST, 1, mc.level.damageSources().badRespawnPointExplosion(center));
+    }
+
+    /** The same once this module, if it is on, has placed its best cover block. */
+    static double coveredDamage(LocalPlayer p, BlockPos anchor) {
+        double damage = damage(p, anchor);
+        int slot = AnchorMacro.findInHotbar(p, instance.coverItem());
+        if (!instance.isEnabled() || slot == AnchorMacro.NO_SLOT || damage < instance.minDamage.dbl()) return damage;
+        Vec3 center = Vec3.atCenterOf(anchor);
+        int fewest = instance.openRays.size();
+        for (BlockPos pos : BlockPos.betweenClosed(anchor.offset(-1, -1, -1), anchor.offset(1, 1, 1))) {
+            if (pos.equals(anchor) || !mc.level.getBlockState(pos).canBeReplaced()) continue;
+            int open = openRays(instance.openRays, center, new AABB(pos));
+            if (open < fewest && CombatRules.aimPoint(p, slot, pos) != null) fewest = open;
+        }
+        return instance.damage(p, anchor, fewest);
     }
 
     private Item coverItem() { return block.is(GLOWSTONE) ? Items.GLOWSTONE : Items.OBSIDIAN; }
@@ -281,7 +311,7 @@ public final class SafeAnchor extends Module {
     // ---- Damage, as the server computes it ----
 
     /** Same grid as {@code ServerExplosion.getSeenPercent}. The anchor is gone when it explodes, so it blocks nothing. */
-    private void castRays(LocalPlayer p, BlockPos anchor) {
+    private void castRays(Player p, BlockPos anchor) {
         openRays.clear();
         rays = 0;
         Vec3 center = Vec3.atCenterOf(anchor);
@@ -311,7 +341,7 @@ public final class SafeAnchor extends Module {
         return (impact * impact + impact) / 2 * 7 * blast + 1;
     }
 
-    private double damage(LocalPlayer p, BlockPos anchor, int open) {
+    private double damage(Player p, BlockPos anchor, int open) {
         Vec3 center = Vec3.atCenterOf(anchor);
         return damage(p, center, BLAST, rays == 0 ? 0 : open / (double) rays, mc.level.damageSources().badRespawnPointExplosion(center));
     }

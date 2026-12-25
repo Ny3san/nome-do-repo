@@ -284,7 +284,7 @@ public final class AnchorMacro extends Module {
     }
 
     /** {@code preferred}, unless it holds a block and another slot does not; never glowstone, which would charge the anchor. */
-    private static int explosionSlot(LocalPlayer p, int preferred) {
+    static int explosionSlot(LocalPlayer p, int preferred) {
         if (!isBlock(p, preferred)) return preferred;
         for (int i = 0; i < HOTBAR_SIZE; i++) if (!isBlock(p, i)) return i;
         if (!p.getInventory().getItem(preferred).is(Items.GLOWSTONE)) return preferred;

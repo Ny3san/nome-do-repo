@@ -41,8 +41,10 @@ public abstract class Module {
     protected <S extends Setting<?>> S add(S s) { settings.add(s); return s; }
 
     /** Lets the player choose that the module only runs while its key is held. */
-    protected final void addBindMode() {
-        bindMode = add(new ModeSetting("Bind Mode", "Toggle", "Hold", "Toggle")
+    protected final void addBindMode() { addBindMode("Toggle"); }
+
+    protected final void addBindMode(String mode) {
+        bindMode = add(new ModeSetting("Bind Mode", mode, "Hold", "Toggle")
             .desc("Hold: on while the bind is held. Toggle: the bind switches the module on and off."));
     }
 

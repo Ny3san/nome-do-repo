@@ -4,7 +4,13 @@ import dev.pitufos.client.PitufosClient;
 import dev.pitufos.client.config.ConfigManager;
 import dev.pitufos.client.gui.ClickGuiScreen;
 import dev.pitufos.client.modules.visual.NoBlindness;
+import dev.pitufos.client.modules.combat.AimAssist;
 import dev.pitufos.client.modules.combat.AnchorMacro;
+import dev.pitufos.client.modules.combat.AntiMisclick;
+import dev.pitufos.client.modules.combat.AutoAnchor;
+import dev.pitufos.client.modules.combat.AutoDrain;
+import dev.pitufos.client.modules.combat.AutoPot;
+import dev.pitufos.client.modules.combat.DoubleHand;
 import dev.pitufos.client.modules.combat.SafeAnchor;
 import dev.pitufos.client.modules.visual.DurabilityNumbers;
 import dev.pitufos.client.modules.visual.ItemHighlight;
@@ -44,7 +50,9 @@ import dev.pitufos.client.modules.misc.CommandMacro;
 import dev.pitufos.client.modules.visual.RenderOptimizer;
 import dev.pitufos.client.modules.visual.Fullbright;
 import dev.pitufos.client.modules.visual.Disguise;
+import dev.pitufos.client.modules.visual.FreeLook;
 import dev.pitufos.client.modules.visual.Freecam;
+import dev.pitufos.client.modules.visual.ViewModel;
 import dev.pitufos.client.modules.visual.PlayerESP;
 import dev.pitufos.client.modules.visual.ItemESP;
 import dev.pitufos.client.modules.visual.ModuleList;
@@ -73,15 +81,20 @@ public final class ModuleManager {
         // Combat
         modules.add(new HitSelect()); // before the modules that take the player's clicks
         modules.add(new OverTotem()); // before every module that swaps or clicks: Hotbar Refill takes the slot for a tick
+        modules.add(new DoubleHand()); // before the modules that click
         modules.add(new AutoHitCrystal());
         modules.add(new CrystalAura());
         modules.add(new SafeAnchor()); // before AnchorMacro, which waits for it
+        modules.add(new AutoAnchor()); // after SafeAnchor, which covers its anchors
         modules.add(new AnchorMacro());
+        modules.add(new AntiMisclick());
         modules.add(new AutoMace());
         modules.add(new AutoShieldBreaker());
         modules.add(new InstaCart());
         modules.add(new XbowCart());
         modules.add(new AutoCobweb());
+        modules.add(new AutoDrain());
+        modules.add(new AutoPot());
         modules.add(new DTap());
         modules.add(new LungeSwap());
         modules.add(new PearlGrappling());
@@ -92,6 +105,7 @@ public final class ModuleManager {
         modules.add(new WTap());
         modules.add(new STap());
         modules.add(new HitSwap()); // after AutoShieldBreaker, which goes first on a shield
+        modules.add(new AimAssist());
         modules.add(new Triggerbot());
         modules.add(new SilentAura());
         // Movement
@@ -103,11 +117,13 @@ public final class ModuleManager {
         modules.add(new CommandMacro());
         // Visual
         modules.add(new Disguise());
+        modules.add(new ViewModel());
         modules.add(new PlayerESP());
         modules.add(new StorageESP());
         modules.add(new ItemESP());
         modules.add(new Fullbright());
         modules.add(new Freecam());
+        modules.add(new FreeLook());
         modules.add(new Trajectories());
         modules.add(new ItemHighlight());
         modules.add(new DurabilityNumbers());

@@ -1,7 +1,10 @@
 package dev.pitufos.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import dev.pitufos.client.modules.visual.RenderOptimizer;
+import dev.pitufos.client.modules.visual.ViewModel;
 import dev.pitufos.client.rotation.Rotations;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,6 +19,9 @@ public class LivingEntityMixin {
     private void pitufos$noSwing(CallbackInfoReturnable<Float> cir) {
         if (RenderOptimizer.on(m -> m.noAnimation)) cir.setReturnValue(0f);
     }
+
+    @ModifyReturnValue(method = "getCurrentSwingDuration", at = @At("RETURN"))
+    private int pitufos$swingSpeed(int ticks) { return (Object) this == Minecraft.getInstance().player ? ViewModel.swingTicks(ticks) : ticks; }
 
     @Inject(method = "jumpFromGround", at = @At("HEAD"))
     private void pitufos$silentJump(CallbackInfo ci) { Rotations.applyWalking(this); }

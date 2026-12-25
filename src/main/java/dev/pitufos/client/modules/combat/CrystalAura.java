@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class CrystalAura extends Module {
     /** Twice the crystal's explosion power: the blast reaches this far. */
-    private static final double BLAST = 12;
+    static final double BLAST = 12;
     /** Longest wait for the server to remove a crystal that was hit, and for the next click before the slot goes back. */
     private static final int STALL_TICKS = 20, IDLE_TICKS = 10;
 
@@ -67,7 +67,7 @@ public final class CrystalAura extends Module {
     public void onPreTick() {
         LocalPlayer p = mc.player;
         tick++;
-        Player target = AnchorMacro.canAct(p) ? closest(p) : null;
+        Player target = AnchorMacro.canAct(p) ? CombatRules.closest(p, range.dbl()) : null;
         if (target == null) {
             stopAiming();
             putBack(p);
@@ -112,18 +112,6 @@ public final class CrystalAura extends Module {
     private void stopAiming() {
         if (aimed) Rotations.clear();
         aimed = false;
-    }
-
-    private Player closest(LocalPlayer p) {
-        Player best = null;
-        double least = range.dbl() * range.dbl();
-        for (Player other : mc.level.players()) {
-            double distance = other.distanceToSqr(p);
-            if (distance > least || other.isCreative() || !CombatRules.enemy(p, other)) continue;
-            least = distance;
-            best = other;
-        }
-        return best;
     }
 
     private EndCrystal bestCrystal(LocalPlayer p, Player target) {
@@ -185,8 +173,13 @@ public final class CrystalAura extends Module {
 
     /** A crystal at {@code at} would kill {@code p}, who has no totem in the offhand. */
     static boolean deadly(LocalPlayer p, Vec3 at) {
-        return !p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
-            && damage(p, at, ServerExplosion.getSeenPercent(at, p)) >= p.getHealth() + p.getAbsorptionAmount();
+        return !p.getOffhandItem().is(Items.TOTEM_OF_UNDYING) && lethal(p, at, 0);
+    }
+
+    /** A crystal at {@code at} would leave {@code p} with {@code margin} health or less, totems aside. */
+    static boolean lethal(LocalPlayer p, Vec3 at, double margin) {
+        double enough = p.getHealth() + p.getAbsorptionAmount() - margin;
+        return damage(p, at, 1) >= enough && damage(p, at, ServerExplosion.getSeenPercent(at, p)) >= enough;
     }
 
     private static double damage(Player player, Vec3 at, double exposure) {

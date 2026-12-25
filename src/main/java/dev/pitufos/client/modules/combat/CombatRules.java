@@ -109,9 +109,18 @@ final class CombatRules {
         return null;
     }
 
+    /** A module clicks right now, not the player. */
+    static boolean clicking;
+
     /** Clicks the block under the crosshair with the held item, like a vanilla right click. */
     static boolean use(LocalPlayer p, BlockHitResult hit) {
-        boolean used = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit).consumesAction();
+        boolean used;
+        clicking = true;
+        try {
+            used = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit).consumesAction();
+        } finally {
+            clicking = false;
+        }
         if (used) p.swing(InteractionHand.MAIN_HAND);
         while (mc.options.keyUse.consumeClick()) {} // nor a press of this tick, with the slot the module selected
         MinecraftAccessor client = (MinecraftAccessor) mc;
@@ -145,11 +154,24 @@ final class CombatRules {
     static boolean vulnerable(LocalPlayer p, LivingEntity target) { return target.hurtTime <= ping(p); }
     private static final int LATE = 2;
 
+    /** The closest enemy an explosion can hurt; null when there is none within {@code range}. */
+    static Player closest(LocalPlayer p, double range) {
+        Player best = null;
+        double least = range * range;
+        for (Player other : mc.level.players()) {
+            double distance = other.distanceToSqr(p);
+            if (distance > least || other.isCreative() || !enemy(p, other)) continue;
+            least = distance;
+            best = other;
+        }
+        return best;
+    }
+
     /** The enemy closest to the crosshair, in sight and at most {@code degrees} off it; null when there is none. */
     static Player aimed(LocalPlayer p, double range, double degrees) {
         Player best = null;
         for (Player other : mc.level.players()) {
-            double angle = angle(p, nearCrosshair(p, other.getBoundingBox()));
+            double angle = angle(p, nearLine(p.getEyePosition(), p.getLookAngle(), other.getBoundingBox()));
             if (angle > degrees || other.distanceToSqr(p) > range * range || !enemy(p, other) || !p.hasLineOfSight(other)) continue;
             degrees = angle;
             best = other;
@@ -157,9 +179,9 @@ final class CombatRules {
         return best;
     }
 
-    /** The point of {@code box} next to the line the player looks along, so any part of a body counts as looked at. */
-    private static Vec3 nearCrosshair(LocalPlayer p, AABB box) {
-        Vec3 eye = p.getEyePosition(), at = eye.add(p.getLookAngle().scale(eye.distanceTo(box.getCenter())));
+    /** The point of {@code box} next to the line from {@code eye} along {@code look}, so any part of a body counts as looked at. */
+    static Vec3 nearLine(Vec3 eye, Vec3 look, AABB box) {
+        Vec3 at = eye.add(look.scale(eye.distanceTo(box.getCenter())));
         return new Vec3(Math.clamp(at.x, box.minX, box.maxX), Math.clamp(at.y, box.minY, box.maxY), Math.clamp(at.z, box.minZ, box.maxZ));
     }
 

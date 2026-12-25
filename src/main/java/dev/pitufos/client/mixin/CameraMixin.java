@@ -2,6 +2,7 @@ package dev.pitufos.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.pitufos.client.modules.visual.NoBlindness;
+import dev.pitufos.client.modules.visual.FreeLook;
 import dev.pitufos.client.modules.visual.Freecam;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
@@ -29,6 +30,12 @@ abstract class CameraMixin {
         setPosition(camera.position(partial));
         ci.cancel();
     }
+
+    @ModifyExpressionValue(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
+    private float pitufos$lookYaw(float yaw) { return FreeLook.active() == null ? yaw : FreeLook.active().yaw(); }
+
+    @ModifyExpressionValue(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
+    private float pitufos$lookPitch(float pitch) { return FreeLook.active() == null ? pitch : FreeLook.active().pitch(); }
 
     /** No Blindness: vanilla skips the sky while blind. The second hasEffect asks for Darkness. */
     @ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE",
