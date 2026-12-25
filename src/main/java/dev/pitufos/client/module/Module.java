@@ -1,6 +1,7 @@
 package dev.pitufos.client.module;
 
 import com.google.gson.JsonObject;
+import dev.pitufos.client.PitufosClient;
 import dev.pitufos.client.setting.KeybindSetting;
 import dev.pitufos.client.setting.HeaderSetting;
 import dev.pitufos.client.setting.Setting;
@@ -79,7 +80,15 @@ public abstract class Module {
         bind.load(o.get("bind"));
         if (o.has("settings") && o.get("settings").isJsonObject()) {
             JsonObject s = o.getAsJsonObject("settings");
-            for (Setting<?> st : settings) if (s.has(st.name)) st.load(s.get(st.name));
+            for (Setting<?> st : settings) {
+                if (!s.has(st.name)) continue;
+                try {
+                    st.load(s.get(st.name));
+                } catch (RuntimeException e) { // one bad value keeps its default, the others still load
+                    PitufosClient.LOGGER.error("Could not load {} of {}", st.name, name, e);
+                    st.reset();
+                }
+            }
         }
         if (o.has("enabled")) setEnabled(o.get("enabled").getAsBoolean());
     }

@@ -54,11 +54,17 @@ import java.util.Locale;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 
 public final class ModuleManager {
     private final List<Module> modules = new ArrayList<>();
     /** Every module's own key, its extra actions, and the menu key. */
     private final List<KeybindSetting> binds = new ArrayList<>();
+    /** Modules that threw. They stay out of every loop until the next tick switches them off: a frame may be queued. */
+    private final List<Module> broken = new ArrayList<>();
+    /** How many times a module threw since the start. */
+    public int crashes;
 
     public ModuleManager() {
         // Combat
@@ -143,9 +149,38 @@ public final class ModuleManager {
         return n;
     }
 
+    private boolean runs(Module m) { return m.isEnabled() && !broken.contains(m); }
+
+    private void crashed(Module m, Throwable e) {
+        crashes++;
+        if (!broken.contains(m)) broken.add(m);
+        PitufosClient.LOGGER.error("{} threw and is switched off", m.name, e);
+    }
+
+    private void switchOffBroken() {
+        if (broken.isEmpty()) return;
+        LocalPlayer p = Minecraft.getInstance().player;
+        for (Module m : broken) {
+            try {
+                m.setEnabled(false);
+            } catch (RuntimeException | LinkageError e) {
+                PitufosClient.LOGGER.error("{} could not clean up", m.name, e);
+            }
+            if (p != null) p.sendOverlayMessage(Component.literal(m.displayName + " had an error and was switched off (see the log)"));
+        }
+        broken.clear();
+    }
+
     public void preTick() {
+        switchOffBroken();
         Rotations.tick();
-        for (Module m : modules) if (m.isEnabled()) m.onPreTick();
+        for (Module m : modules) if (runs(m)) {
+            try {
+                m.onPreTick();
+            } catch (RuntimeException | LinkageError e) {
+                crashed(m, e);
+            }
+        }
     }
 
     public void tick() {
@@ -157,16 +192,33 @@ public final class ModuleManager {
             boolean toggles = k.owner != null && k == k.owner.bind;
             if (!k.pressed(playing || menu && toggles)) continue;
             boolean was = toggles && k.owner.isEnabled();
-            if (menu) k.owner.toggle(); else k.action.run();
+            try {
+                if (menu) k.owner.toggle(); else k.action.run();
+            } catch (RuntimeException | LinkageError e) {
+                if (k.owner == null) throw e;
+                crashed(k.owner, e);
+            }
             if (toggles && was != k.owner.isEnabled()) ConfigManager.save();
         }
-        for (Module m : modules) if (m.isEnabled()) m.onTick();
+        for (Module m : modules) if (runs(m)) {
+            try {
+                m.onTick();
+            } catch (RuntimeException | LinkageError e) {
+                crashed(m, e);
+            }
+        }
     }
 
     public void render3d(LevelRenderContext ctx) {
         TargetRenderer.beginFrame();
         try {
-            for (Module m : modules) if (m.isEnabled()) m.onRender3d(ctx);
+            for (Module m : modules) if (runs(m)) {
+                try {
+                    m.onRender3d(ctx);
+                } catch (RuntimeException | LinkageError e) {
+                    crashed(m, e);
+                }
+            }
         } finally {
             ThroughWalls.finish();
         }
