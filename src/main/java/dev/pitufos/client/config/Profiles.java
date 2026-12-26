@@ -36,6 +36,8 @@ public final class Profiles {
     private static String active = DEFAULT;
     /** Chosen by the player: stays until a server is joined that has its own profile. */
     private static boolean manual;
+    /** The profile whose unsaved changes {@link #live} holds, or empty. */
+    private static String liveOf = "";
     private static Connection joined;
     private static String address = "";
 
@@ -84,7 +86,9 @@ public final class Profiles {
         }
         active = ALL.containsKey(start) ? find(start) : DEFAULT;
         manual = !active.equalsIgnoreCase(DEFAULT);
-        read(manual && Files.exists(live()) ? live() : file(active));
+        // indexes of older versions do not name it; there it was the chosen one
+        liveOf = index != null && index.has("live") ? index.get("live").getAsString() : manual ? active : "";
+        read(true);
     }
 
     /** Matches the list with the files on disk. */
@@ -106,12 +110,16 @@ public final class Profiles {
 
     /** Keeps the live settings for the next start, and writes the index. Only Default takes them over by itself. */
     static boolean write(JsonObject live) {
-        boolean saved = JsonFiles.write(active.equalsIgnoreCase(DEFAULT) ? file(active) : live(), live);
+        boolean named = !active.equalsIgnoreCase(DEFAULT);
+        boolean saved = JsonFiles.write(named ? live() : file(active), live);
+        if (named && saved) liveOf = active;
         return writeIndex() && saved;
     }
 
     private static boolean writeIndex() {
+        if (manual && active.equalsIgnoreCase(DEFAULT)) liveOf = ""; // loading another profile by hand drops the changes
         JsonObject index = new JsonObject();
+        index.addProperty("live", liveOf);
         // an automatic choice belongs to the server it was made for
         index.addProperty("active", manual ? active : DEFAULT);
         index.add("friends", Friends.save());
@@ -128,9 +136,11 @@ public final class Profiles {
         return JsonFiles.write(index(), index);
     }
 
-    private static void read(Path from) {
+    /** Makes the active profile live, with its unsaved changes if there are any and they are wanted. */
+    private static void read(boolean unsaved) {
         boolean forced = StreamerMode.leaveProfile();
-        JsonObject root = JsonFiles.read(from);
+        JsonObject root = unsaved && active.equals(liveOf) ? JsonFiles.read(live()) : null;
+        if (root == null) root = JsonFiles.read(file(active));
         ConfigManager.apply(root == null ? new JsonObject() : root);
         StreamerMode.enterProfile(forced, info(active).tag);
     }
@@ -155,7 +165,7 @@ public final class Profiles {
         if (!name.equals(active)) ConfigManager.save();
         active = name;
         manual = byHand;
-        read(file(active));
+        read(!byHand);
         if (active.equalsIgnoreCase(DEFAULT)) writeIndex();
         else ConfigManager.save(); // what the next start reads
     }
@@ -193,6 +203,7 @@ public final class Profiles {
             return false;
         }
         ALL.remove(n);
+        if (n.equals(liveOf)) liveOf = "";
         return writeIndex();
     }
 
@@ -208,6 +219,7 @@ public final class Profiles {
         }
         ALL.put(name, ALL.remove(n));
         if (n.equals(active)) active = name;
+        if (n.equals(liveOf)) liveOf = name;
         return writeIndex();
     }
 

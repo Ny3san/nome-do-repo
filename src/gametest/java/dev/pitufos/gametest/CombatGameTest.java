@@ -951,6 +951,23 @@ public final class CombatGameTest implements FabricClientGameTest {
         context.waitTicks(3);
         expect(client(mc -> Profiles.active().equals("Crystal")), "Profiles: joining a server dropped the chosen one");
         expect(client(mc -> Profiles.load("Crystal") && fov() == 50), "Profiles: saved without being asked");
+        // the same for a profile the server picked: next start, leaving and coming back, until another one is loaded by hand
+        String here = client(mc -> Profiles.address());
+        joinWith(here);
+        set("SilentAura", "FOV", 70);
+        client(mc -> { ConfigManager.save(); Profiles.init(); return null; });
+        expect(client(mc -> Profiles.active().equals("Default")), "Profiles: the server's profile is active before joining");
+        joinWith(here);
+        expect(client(mc -> Profiles.active().equals("Crystal") && fov() == 70), "Profiles: the server's profile lost its changes at the next start");
+        set("SilentAura", "FOV", 80);
+        joinWith("elsewhere.example");
+        expect(client(mc -> Profiles.active().equals("Default") && fov() != 80), "Profiles: the server's profile stayed on another server");
+        joinWith(here);
+        expect(client(mc -> Profiles.active().equals("Crystal") && fov() == 80), "Profiles: the server's profile lost its changes after leaving");
+        client(mc -> Profiles.load("Default"));
+        joinWith(here);
+        expect(client(mc -> Profiles.active().equals("Crystal") && fov() == 50), "Profiles: old changes came back after loading another one");
+        client(mc -> Profiles.setServer("Crystal", "") && Profiles.load("Crystal"));
         saveAs("Sword"); // the name exists: asks first
         expect(client(mc -> Profiles.active().equals("Crystal")), "Profiles: overwrote without asking");
         click(660, 146);
@@ -968,6 +985,12 @@ public final class CombatGameTest implements FabricClientGameTest {
         click(700, 119);
         context.getInput().typeChars(name);
         click(660, 146);
+    }
+
+    /** Joins again, with Crystal bound to this address. */
+    private void joinWith(String address) {
+        client(mc -> { Profiles.setServer("Crystal", address); joinAgain(); return null; });
+        context.waitTicks(3);
     }
 
     /** The profiles take the connection for a new one. */

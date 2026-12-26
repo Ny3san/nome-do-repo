@@ -136,8 +136,8 @@ A profile (config) holds module settings and keybinds. In the menu, open **Confi
 one for sword. Click a config to load it, press `x` twice to delete it. Without a name, **Save config** saves the active one.
 **Reset config** turns every module off and puts every setting and key back to default; your friends and saved configs stay.
 
-A config you named changes only when you save it. What you change in between is kept for the next start, and is gone when you load another
-one. `Default` saves every change on its own, so a reset while it is active empties it.
+A config you named changes only when you save it. What you change in between is kept for the next start and, if a server picked the config, for
+your next visit. It is gone when another named config takes over, or when you load any config yourself. `Default` saves every change on its own, so a reset while it is active empties it.
 
 When you join a server, the profile with its exact address wins, then the longest address contained in it. Without a match, the one you
 chose stays; if you chose none it is `Default`. A profile tagged `Streaming` turns Streamer Mode on.
@@ -149,7 +149,7 @@ Everything is in `.minecraft/config/pitufosclient/`:
 | File | |
 |---|---|
 | `profiles.json` | Active profile, server addresses, tags and friends |
-| `live.json` | What is in use now, while a profile other than `Default` is active |
+| `live.json` | What was in use last in a profile other than `Default`, with the changes you did not save |
 | `profiles/<name>.json` | One file per profile. Copy it to share it; files dropped in here show up in the list. |
 
 A broken file is renamed to `.corrupt` and the defaults are used. A file the disk refuses to open, for example because a backup tool holds it, stays as it is and is not saved over.
