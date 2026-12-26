@@ -52,6 +52,8 @@ public final class DrayicGameTest implements FabricClientGameTest {
             if (only.isEmpty() || only.contains("JumpReset")) jumpReset();
             if (only.isEmpty() || only.contains("HitSwap")) breachSwap();
             if (only.isEmpty() || only.contains("KbDisplacement")) kbDisplacement();
+            if (only.isEmpty() || only.contains("XbowCart")) crossbowCart();
+            if (only.isEmpty() || only.contains("AimAssist")) aimAssist();
             expect(PitufosClient.modules().crashes == 0, "a module threw, see the log");
         }
         if (!failures.isEmpty()) throw new AssertionError(failures.size() + " failed:\n" + String.join("\n", failures));
@@ -153,6 +155,84 @@ public final class DrayicGameTest implements FabricClientGameTest {
         module("KbDisplacement").setEnabled(false);
         expect(points[1] >= TRIES - 1 && points[1] > points[0] && fell[1] == 0,
             "KbDisplacement: " + points[1] + " points with it, " + points[0] + " without, fell " + fell[1]);
+    }
+
+    /** The map counts a cart that deals 30 damage or pops a totem. Its four places: flat, in a crater, on a ledge, close. */
+    private void crossbowCart() {
+        enter("xcart", 34);
+        int[] points = new int[2];
+        for (int on = 0; on < 2; on++) {
+            int before = score("#xc_ok");
+            StringBuilder places = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                int place = i % 4;
+                until("the last round ends", 400, () -> score("#xc_st") != 1);
+                score("#xc_sit", place);
+                server.runCommand("execute as @a[name=DrayicT1] at @s run function drayic:player/xc_reset");
+                until("the crossbow round starts", 400, () -> score("#xc_st") == 1 && client(mc -> bot(mc, "DrayicT1") != null));
+                command("item replace entity @s container.5 with tnt_minecart"); // the map keeps the carts in the inventory
+                // the crater: once from its rim, where the floor beside the bot is out of reach, once from its first step
+                command("tp @s " + (i == 1 ? "66017.6 101" : i == 5 ? "66018.5 100" : "66016.0 101") + " -699.5 -90 0");
+                context.waitTicks(5);
+                aim("DrayicT1");
+                int won = score("#xc_ok");
+                if (on == 1) client(mc -> { module("XbowCart").onKeybind(); return null; });
+                context.waitTicks(25);
+                places.append(place).append(score("#xc_ok") > won ? "+ " : on == 0 ? "- " : "- (" + message() + ") ");
+            }
+            points[on] = score("#xc_ok") - before;
+            System.out.println("RESULT Drayic crossbow cart, module " + (on == 1 ? "on" : "off") + ": " + points[on] + " of 8, places " + places);
+        }
+        expect(points[0] == 0 && points[1] >= 7, "XbowCart: " + points[1] + " points with it, " + points[0] + " without");
+    }
+
+    /** The jump reset bot fights back while a flick misses it by 30 degrees every 3 seconds. After it, the mouse only trembles. */
+    private void aimAssist() {
+        enter("jreset", 27);
+        int[] share = new int[2];
+        for (int on = 0; on < 2; on++) {
+            until("the round starts", 700, () -> score("#jr_st") == 1);
+            command("item replace entity @s hotbar.0 with netherite_sword");
+            client(mc -> { mc.player.getInventory().setSelectedSlot(0); return null; });
+            context.getInput().moveCursor(1, 0); // the first move after a closed screen does nothing
+            boolean enabled = on == 1;
+            client(mc -> { module("AimAssist").setEnabled(enabled); return null; });
+            int near = 0, hit = 0;
+            for (int i = 0; i < 300; i++) {
+                if (i % 60 == 0) {
+                    aim(nearestBot());
+                    float off = i % 120 == 0 ? 30 : -30;
+                    client(mc -> { mc.player.setYRot(mc.player.getYRot() + off); return null; });
+                }
+                context.getInput().moveCursor(i % 2 == 0 ? 2 : -2, 0);
+                context.waitTick();
+                if (client(mc -> mc.level.players().stream().anyMatch(p -> p != mc.player && p.distanceTo(mc.player) < 3))) near++;
+                if (client(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult e && e.getEntity() instanceof Player)) hit++;
+            }
+            client(mc -> { module("AimAssist").setEnabled(false); return null; });
+            share[on] = near == 0 ? 0 : 100 * hit / near;
+            System.out.println("RESULT Drayic aim, module " + (on == 1 ? "on" : "off") + ": crosshair on the bot " + hit + " of " + near + " ticks in reach");
+            until("the round ends", 700, () -> score("#jr_st") == 2);
+        }
+        expect(share[1] >= 60 && share[1] > share[0] + 20, "AimAssist: on the bot " + share[1] + "% with it, " + share[0] + "% without");
+    }
+
+    /** The last message above the hotbar, where modules say why they stopped. */
+    private String message() {
+        return client(mc -> {
+            try {
+                var field = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
+                field.setAccessible(true);
+                return field.get(mc.gui.hud) instanceof net.minecraft.network.chat.Component text ? text.getString() : "";
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private String nearestBot() {
+        return client(mc -> mc.level.players().stream().filter(p -> p != mc.player && p.distanceTo(mc.player) < 20)
+            .min(java.util.Comparator.comparingDouble(p -> p.distanceTo(mc.player))).orElseThrow().getScoreboardName());
     }
 
     // ---- helpers

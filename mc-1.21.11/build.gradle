@@ -82,6 +82,7 @@ def renames = [
     [/(@ModifyExpressionValue|@WrapWithCondition)\(method = "extractRenderState"/, '$1(method = "render"'],
     [/"itemDecorations\(/, '"renderItemDecorations('],
     [/"submitHandsWithItems"/, '"renderHandsWithItems"'],
+    [/"submitArmWithItem"/, '"renderArmWithItem"'],
     [/"submitFire"/, '"renderFire"'],
     [/\bDebugEntryLookingAt\b/, 'DebugEntryLookingAtBlock'],
     [/method = "addMessage"/, 'method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V"'],

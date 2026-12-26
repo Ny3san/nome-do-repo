@@ -1,5 +1,7 @@
 package dev.pitufos.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import dev.pitufos.client.modules.visual.FreeLook;
 import dev.pitufos.client.modules.visual.Freecam;
 import net.minecraft.client.Camera;
 import net.minecraft.world.entity.Entity;
@@ -25,4 +27,10 @@ abstract class CameraMixin {
         setRotation(camera.yaw(), camera.pitch());
         setPosition(camera.position(partial));
     }
+
+    @ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
+    private float pitufos$lookYaw(float yaw) { return FreeLook.active() == null ? yaw : FreeLook.active().yaw(); }
+
+    @ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
+    private float pitufos$lookPitch(float pitch) { return FreeLook.active() == null ? pitch : FreeLook.active().pitch(); }
 }
