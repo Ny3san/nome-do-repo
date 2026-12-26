@@ -77,15 +77,13 @@ Every category is split into sections; in Combat each one is a game mode. Crysta
 | Triggerbot | Sword | a player under your crosshair | hits at once and again when the last hit wears off; `Wait For Charge` at 100% keeps full damage; breaks shields with Auto Shield Breaker on | you aim; not with a spear |
 | Silent Aura | Sword | a player in `Aim Range` and `FOV` | turns without moving your camera and hits | hits only in Minecraft's own reach; the turn itself can be detected |
 | Hit Swap | Spear x Mace | your click on a player | hits with an axe on a shield, a Density mace in a fall, else a Breach mace | the server decides the damage of a swapped hit |
-| Crystal Aura | Crystal | an enemy in `Target Range` | places and breaks the crystal that hurts them most within `Max Self Damage` | places no obsidian; crystals only where you could also hit them (3 blocks) |
-| Auto Anchor | Crystal | an enemy in `Target Range` | places, charges and detonates anchors within `Max Self Damage`, one step per tick | turn Safe Anchor on for the cover block; Crystal Aura goes first; waits while you hold right click |
 | Double Hand | Crystal | a crystal or charged anchor near you would kill | holds a hotbar totem in your main hand until the danger is over | sees only explosions that can happen next to you now |
 | Anti Misclick | Crystal | your right click | drops clicks that open an ender chest, put glowstone on the ground or charge an anchor twice | |
 
-**Bind Mode** in Safe Anchor, Auto Anchor, Crystal Aura, Triggerbot, Silent Aura, Aim Assist, Freecam and Free Look chooses between switching the module with its key and running it only while you hold the key.
+**Bind Mode** in Safe Anchor, Triggerbot, Silent Aura, Aim Assist, Freecam and Free Look chooses between switching the module with its key and running it only while you hold the key.
 
 - **Over Totem → Hotbar Refill** (off) moves a totem from the hotbar to the offhand whenever the offhand is empty. It costs your attack charge, as the F key does.
-- **Anti Suicide** in Crystal Aura, Anchor Macro and Auto Hit Crystal (on) skips an explosion that would kill you. In the last two, a totem in your offhand counts as safe.
+- **Anti Suicide** in Anchor Macro and Auto Hit Crystal (on) skips an explosion that would kill you. A totem in your offhand counts as safe.
 - **Wait For Crits** in Triggerbot and Silent Aura lets go of W for a tick in the air, because Minecraft gives no crit to a sprinting player.
 - Auto Mace, DTap, Lunge Swap and Pearl Grappling use the mace with the most Density. With an axe in the hotbar they break a raised shield first and smash in the next tick; a very fast fall may leave no time for both.
 

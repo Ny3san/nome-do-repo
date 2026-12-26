@@ -22,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -107,6 +108,21 @@ final class CombatRules {
                     && (cover == null || new AABB(cover).clip(eye, hit.getLocation()).isEmpty())) return point;
         }
         return null;
+    }
+
+    /** Twice the crystal's explosion power: the blast reaches this far. */
+    static final double CRYSTAL_BLAST = 12;
+
+    /** A crystal at {@code at} would leave {@code p} with {@code margin} health or less, totems aside. */
+    static boolean lethal(LocalPlayer p, Vec3 at, double margin) {
+        double enough = p.getHealth() + p.getAbsorptionAmount() - margin;
+        // In full view first: that costs no ray, and cover only lowers it.
+        return crystalDamage(p, at, 1) >= enough && crystalDamage(p, at, ServerExplosion.getSeenPercent(at, p)) >= enough;
+    }
+
+    private static double crystalDamage(LocalPlayer p, Vec3 at, double exposure) {
+        if (p.distanceToSqr(at) > CRYSTAL_BLAST * CRYSTAL_BLAST) return 0;
+        return SafeAnchor.damage(p, at, CRYSTAL_BLAST, exposure, mc.level.damageSources().explosion(null, null));
     }
 
     /** A module clicks right now, not the player. */

@@ -92,8 +92,6 @@ public final class CombatGameTest implements FabricClientGameTest {
             run(only, "HitSelect", this::hitSelect);
             run(only, "HitSwap", this::hitSwap);
             run(only, "AutoMace", this::autoMace);
-            run(only, "CrystalAura", this::crystalAura);
-            run(only, "AutoAnchor", this::autoAnchor);
             run(only, "DoubleHand", this::doubleHand);
             run(only, "AntiMisclick", this::antiMisclick);
             run(only, "OverTotem", this::overTotem);
@@ -180,8 +178,8 @@ public final class CombatGameTest implements FabricClientGameTest {
         }
         set("Freecam", "Stop When Hit", true);
 
-        Module held = module("CrystalAura");
-        set("CrystalAura", "Bind Mode", "Hold");
+        Module held = module("Triggerbot");
+        set("Triggerbot", "Bind Mode", "Hold");
         client(mc -> { held.bind.set(GLFW.GLFW_KEY_G); return null; });
         context.waitTicks(2);
         context.getInput().holdKey(GLFW.GLFW_KEY_G);
@@ -1147,86 +1145,9 @@ public final class CombatGameTest implements FabricClientGameTest {
         context.waitTicks(45);
     }
 
-    private void crystalAura() {
-        for (boolean armor : new boolean[] {true, false}) {
-            reset(START, 0, 0);
-            server.runCommand("difficulty normal");
-            give(0, Items.DIAMOND_SWORD);
-            give(4, new ItemStack(Items.END_CRYSTAL, 16));
-            if (armor) blastArmor();
-            server.runCommand("setblock 0 -61 3 obsidian");
-            opponentAt(0.5, FLOOR, 5.5);
-            context.waitTicks(5);
-            module("CrystalAura").setEnabled(true);
-            context.waitTicks(40);
-            long blasts = hits().stream().filter(h -> h.source().contains("explosion")).count();
-            int left = server.computeOnServer(s -> me(s).getInventory().getItem(4).getCount());
-            client(mc -> { module("CrystalAura").setEnabled(false); return null; });
-            context.waitTicks(3);
-            result("CrystalAura, own armor " + armor + ": " + blasts + " explosions, " + left + " of 16 crystals left, slot " + slot());
-            if (armor) expect(blasts >= 2, "CrystalAura: " + blasts + " explosions");
-            else expect(left == 16, "CrystalAura: went over Max Self Damage");
-            expect(slot() == 0, "CrystalAura: slot not restored");
-        }
-        for (boolean creative : new boolean[] {false, true}) {
-            reset(START, 0, 0);
-            give(4, new ItemStack(Items.END_CRYSTAL, 16));
-            blastArmor();
-            server.runCommand("setblock 0 -61 3 obsidian");
-            opponentAt(0.5, FLOOR, 5.5);
-            server.runOnServer(s -> {
-                opponent.getAttribute(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE).setBaseValue(1); // the first blast would push them out of range
-                if (creative) opponent.setGameMode(GameType.CREATIVE);
-            });
-            context.waitTicks(5);
-            set("CrystalAura", "Only Vulnerable", true);
-            client(mc -> { module("CrystalAura").setEnabled(true); return null; });
-            context.waitTicks(40);
-            int left = server.computeOnServer(s -> me(s).getInventory().getItem(4).getCount());
-            List<Opponent.Hit> blasts = hits().stream().filter(h -> h.source().contains("explosion")).toList();
-            client(mc -> { module("CrystalAura").setEnabled(false); return null; });
-            result("CrystalAura, only vulnerable, creative " + creative + ": " + blasts + ", " + left + " of 16 left");
-            if (creative) expect(left == 16, "CrystalAura: used crystals on a creative player");
-            else expect(blasts.size() >= 2 && blasts.stream().allMatch(Opponent.Hit::hurt), "CrystalAura: hit during the immunity " + blasts);
-        }
-    }
-
     private void enable(String name) { client(mc -> { module(name).setEnabled(true); return null; }); }
 
     private long blasts() { return hits().stream().filter(h -> h.source().contains("explosion") || h.source().contains("espawn")).count(); }
-
-    private void autoAnchor() {
-        for (String run : new String[] {"with cover", "no cover", "no armor", "anchor stands", "no glowstone"}) {
-            reset(START, 0, 0);
-            server.runCommand("difficulty normal");
-            give(0, Items.DIAMOND_SWORD);
-            give(4, new ItemStack(Items.RESPAWN_ANCHOR, 16));
-            if (!run.equals("no glowstone")) give(5, new ItemStack(Items.GLOWSTONE, 64));
-            if (!run.equals("no armor")) blastArmor();
-            opponentAt(0.5, FLOOR, 5);
-            server.runOnServer(s -> opponent.getAttribute(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE).setBaseValue(1));
-            if (run.equals("anchor stands")) {
-                server.runCommand("setblock 1 -60 4 respawn_anchor");
-                set("AutoAnchor", "Place", false);
-            }
-            context.waitTicks(5);
-            if (run.equals("with cover")) {
-                enable("Safe Anchor");
-                enable("AntiMisclick"); // lets the modules click
-            }
-            enable("AutoAnchor");
-            context.waitTicks(40);
-            long blasts = blasts();
-            int left = server.computeOnServer(s -> me(s).getInventory().getItem(4).getCount());
-            float lost = server.computeOnServer(s -> 1000 - me(s).getHealth());
-            client(mc -> { module("AutoAnchor").setEnabled(false); return null; });
-            context.waitTicks(3);
-            result("AutoAnchor, " + run + ": " + blasts + " explosions, " + left + " of 16 anchors left, own damage " + lost + ", slot " + slot());
-            if (run.equals("no armor") || run.equals("no glowstone")) expect(left == 16 && blasts == 0, "AutoAnchor, " + run + ": used an anchor");
-            else expect(blasts >= (run.equals("anchor stands") ? 1 : 3), "AutoAnchor, " + run + ": " + blasts + " explosions");
-            expect(slot() == 0, "AutoAnchor: slot not restored");
-        }
-    }
 
     private void doubleHand() {
         for (String run : new String[] {"crystal", "far crystal", "obsidian, enemy with crystals", "obsidian, enemy without", "charged anchor", "empty anchor", "crystal, right click held"}) {
@@ -1303,42 +1224,24 @@ public final class CombatGameTest implements FabricClientGameTest {
         return open;
     }
 
-    private void blastArmor() {
-        ItemStack[] set = {enchanted(Items.NETHERITE_HELMET, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_CHESTPLATE, Enchantments.BLAST_PROTECTION, 4),
-            enchanted(Items.NETHERITE_LEGGINGS, Enchantments.BLAST_PROTECTION, 4), enchanted(Items.NETHERITE_BOOTS, Enchantments.BLAST_PROTECTION, 4)};
-        onServer(me -> {
-            me.setItemSlot(EquipmentSlot.HEAD, set[0]);
-            me.setItemSlot(EquipmentSlot.CHEST, set[1]);
-            me.setItemSlot(EquipmentSlot.LEGS, set[2]);
-            me.setItemSlot(EquipmentSlot.FEET, set[3]);
-        });
-    }
-
     /** The totem breaks: the next one comes from the hotbar, and every slot is the old one again. */
     private void overTotem() {
-        for (String run : new String[] {"alone", "with CrystalAura", "single totem", "off"}) {
+        for (String run : new String[] {"alone", "single totem", "off"}) {
             reset(START, 0, 0);
             give(0, Items.DIAMOND_SWORD);
-            give(4, new ItemStack(Items.END_CRYSTAL, 16));
             if (!run.startsWith("single")) give(3, Items.TOTEM_OF_UNDYING);
             onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
-            boolean aura = run.startsWith("with");
-            if (aura) blastArmor();
-            server.runCommand("setblock 0 -61 3 obsidian");
             opponentAt(0.5, FLOOR, 5.5);
             set("Over Totem", "Hotbar Refill", !run.equals("off"));
-            client(mc -> { module("Over Totem").setEnabled(true); module("CrystalAura").setEnabled(aura); return null; });
+            client(mc -> { module("Over Totem").setEnabled(true); return null; });
             context.waitTicks(10);
-            if (aura) onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY)); // the crystals would kill at the 1 health a totem leaves
-            else server.runCommand("damage @a[name=!Opponent,limit=1] 5000 minecraft:generic");
+            server.runCommand("damage @a[name=!Opponent,limit=1] 5000 minecraft:generic");
             int took = 0;
             while (took < 40 && !server.computeOnServer(s -> me(s).getOffhandItem().is(Items.TOTEM_OF_UNDYING) && me(s).getInventory().getItem(3).isEmpty())) {
                 context.waitTick();
                 took++;
             }
             context.waitTicks(5);
-            client(mc -> { module("CrystalAura").setEnabled(false); return null; });
-            context.waitTicks(3);
             boolean moved = server.computeOnServer(s -> me(s).getOffhandItem().is(Items.TOTEM_OF_UNDYING));
             boolean alive = server.computeOnServer(s -> me(s).isAlive());
             result("OverTotem, " + run + ": moved " + moved + " after " + took + " ticks, slot " + slot() + ", alive " + alive);

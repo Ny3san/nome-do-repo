@@ -155,27 +155,6 @@ public final class SafeAnchor extends Module {
         return instance.damage(p, anchor, instance.openRays.size());
     }
 
-    /** The same in full view: the most it can be. */
-    static double fullDamage(Player p, BlockPos anchor) {
-        Vec3 center = Vec3.atCenterOf(anchor);
-        return p.distanceToSqr(center) > BLAST * BLAST ? 0 : damage(p, center, BLAST, 1, mc.level.damageSources().badRespawnPointExplosion(center));
-    }
-
-    /** The same once this module, if it is on, has placed its best cover block. */
-    static double coveredDamage(LocalPlayer p, BlockPos anchor) {
-        double damage = damage(p, anchor);
-        int slot = AnchorMacro.findInHotbar(p, instance.coverItem());
-        if (!instance.isEnabled() || slot == AnchorMacro.NO_SLOT || damage < instance.minDamage.dbl()) return damage;
-        Vec3 center = Vec3.atCenterOf(anchor);
-        int fewest = instance.openRays.size();
-        for (BlockPos pos : BlockPos.betweenClosed(anchor.offset(-1, -1, -1), anchor.offset(1, 1, 1))) {
-            if (pos.equals(anchor) || !mc.level.getBlockState(pos).canBeReplaced()) continue;
-            int open = openRays(instance.openRays, center, new AABB(pos));
-            if (open < fewest && CombatRules.aimPoint(p, slot, pos) != null) fewest = open;
-        }
-        return instance.damage(p, anchor, fewest);
-    }
-
     private Item coverItem() { return block.is(GLOWSTONE) ? Items.GLOWSTONE : Items.OBSIDIAN; }
 
     /** The client shows a cover block the server may still refuse. */

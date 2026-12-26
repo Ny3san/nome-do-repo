@@ -65,8 +65,8 @@ public final class DoubleHand extends Module {
     }
 
     private boolean danger(LocalPlayer p) {
-        if (crystals.on()) for (EndCrystal crystal : mc.level.getEntitiesOfClass(EndCrystal.class, p.getBoundingBox().inflate(CrystalAura.BLAST)))
-            if (crystal.isAlive() && CrystalAura.lethal(p, crystal.position(), margin.dbl())) return true;
+        if (crystals.on()) for (EndCrystal crystal : mc.level.getEntitiesOfClass(EndCrystal.class, p.getBoundingBox().inflate(CombatRules.CRYSTAL_BLAST)))
+            if (crystal.isAlive() && CombatRules.lethal(p, crystal.position(), margin.dbl())) return true;
         Player placer = crystals.on() && predict.on() ? placer(p) : null;
         if (placer == null && !anchors.on()) return false;
         BlockPos feet = p.blockPosition();
@@ -74,7 +74,7 @@ public final class DoubleHand extends Module {
             if (anchors.on() && AnchorMacro.chargeAt(pos) > 0 && SafeAnchor.lethal(p, pos, margin.dbl())) return true;
             if (placer != null && AutoHitCrystal.holdsCrystals(pos) && mc.level.isEmptyBlock(pos.above())
                     && placer.getEyePosition().distanceTo(Vec3.atCenterOf(pos)) <= p.blockInteractionRange() + 1
-                    && CrystalAura.lethal(p, Vec3.atBottomCenterOf(pos.above()), margin.dbl())) return true;
+                    && CombatRules.lethal(p, Vec3.atBottomCenterOf(pos.above()), margin.dbl())) return true;
         }
         return false;
     }

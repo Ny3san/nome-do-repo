@@ -7,7 +7,6 @@ import dev.pitufos.client.modules.visual.NoBlindness;
 import dev.pitufos.client.modules.combat.AimAssist;
 import dev.pitufos.client.modules.combat.AnchorMacro;
 import dev.pitufos.client.modules.combat.AntiMisclick;
-import dev.pitufos.client.modules.combat.AutoAnchor;
 import dev.pitufos.client.modules.combat.AutoDrain;
 import dev.pitufos.client.modules.combat.AutoPot;
 import dev.pitufos.client.modules.combat.DoubleHand;
@@ -19,7 +18,6 @@ import dev.pitufos.client.modules.misc.StreamerMode;
 import dev.pitufos.client.setting.KeybindSetting;
 import dev.pitufos.client.setting.Setting;
 import dev.pitufos.client.modules.combat.AutoHitCrystal;
-import dev.pitufos.client.modules.combat.CrystalAura;
 import dev.pitufos.client.modules.combat.HitSelect;
 import dev.pitufos.client.modules.combat.HitSwap;
 import dev.pitufos.client.modules.combat.SilentAura;
@@ -83,9 +81,7 @@ public final class ModuleManager {
         modules.add(new OverTotem()); // before every module that swaps or clicks: Hotbar Refill takes the slot for a tick
         modules.add(new DoubleHand()); // before the modules that click
         modules.add(new AutoHitCrystal());
-        modules.add(new CrystalAura());
         modules.add(new SafeAnchor()); // before AnchorMacro, which waits for it
-        modules.add(new AutoAnchor()); // after SafeAnchor, which covers its anchors
         modules.add(new AnchorMacro());
         modules.add(new AntiMisclick());
         modules.add(new AutoMace());

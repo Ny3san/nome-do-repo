@@ -187,7 +187,8 @@ public final class AutoHitCrystal extends Module {
     }
 
     private boolean deadlyAtBase(LocalPlayer p) {
-        return antiSuicide.on() && !crystals.is(NONE) && CrystalAura.deadly(p, Vec3.atBottomCenterOf(base.above()));
+        return antiSuicide.on() && !crystals.is(NONE) && !p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+            && CombatRules.lethal(p, Vec3.atBottomCenterOf(base.above()), 0);
     }
 
     private boolean begin(BlockPos pos, int count) {
