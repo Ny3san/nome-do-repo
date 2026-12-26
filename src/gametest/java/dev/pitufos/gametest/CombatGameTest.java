@@ -1471,6 +1471,9 @@ public final class CombatGameTest implements FabricClientGameTest {
 
     /** Free Look, View Model, and the blocks of Item ESP. */
     private void views() {
+        result("Views: the game ignores the next mouse move: " + client(mc -> read(mc.mouseHandler, "ignoreFirstMove")));
+        context.getInput().moveCursor(1, 0); // the first move after a closed screen does nothing
+        context.waitTicks(2);
         reset(START, 0, 0);
         give(0, Items.DIAMOND_SWORD);
         onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
@@ -1684,11 +1687,12 @@ public final class CombatGameTest implements FabricClientGameTest {
         point(5, 5);
         shot("v2-combat");
         menuCost("Menu v2, combat");
-        Module first = client(mc -> (Module) ((List<?>) read(mc.gui.screen(), "listed")).get(1)); // below Over Totem
+        Module first = module("Safe Anchor");
+        int row = 78 + 15 + 12 + 29 * client(mc -> ((List<?>) read(mc.gui.screen(), "listed")).indexOf(first));
         boolean before = first.isEnabled();
-        clickAt(60, 78 + 15 + 12 + 29, 0);
+        clickAt(60, row, 0);
         expect(first.isEnabled() != before, "MenuV2: a click did not switch " + first.name);
-        clickAt(60, 78 + 15 + 12 + 29, 1);
+        clickAt(60, row, 1);
         context.waitTicks(10);
         expect(first.isEnabled() != before && screen("opened") == first, "MenuV2: a right click did not open " + first.name);
         shot("v2-card");
