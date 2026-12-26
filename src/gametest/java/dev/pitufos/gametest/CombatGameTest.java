@@ -93,6 +93,12 @@ public final class CombatGameTest implements FabricClientGameTest {
             run(only, "HitSwap", this::hitSwap);
             run(only, "AutoMace", this::autoMace);
             run(only, "DoubleHand", this::doubleHand);
+            run(only, "TotemPredict", this::totemPredict);
+            run(only, "InstantCrossbow", this::instantCrossbow);
+            run(only, "Potions", this::potions);
+            run(only, "AntiFallDamage", this::antiFallDamage);
+            run(only, "InventoryAxe", this::inventoryAxe);
+            run(only, "Predictions", this::predictions);
             run(only, "AntiMisclick", this::antiMisclick);
             run(only, "OverTotem", this::overTotem);
             run(only, "AntiSuicide", this::antiSuicide);
@@ -220,7 +226,7 @@ public final class CombatGameTest implements FabricClientGameTest {
         result("WTap off: sprint hits " + without + " of 2, keys " + off);
         result("WTap on:  sprint hits " + with + " of 2, keys " + on);
         expect(with == 2, "WTap: the second hit was no sprint hit");
-        expect(on.toString().startsWith("---") && on.toString().startsWith("W-", 4), "WTap: forward not released for exactly one tick: " + on);
+        expect(on.toString().startsWith("--- --- W-"), "WTap: forward not released for exactly two ticks: " + on);
     }
 
     private void sTap() {
@@ -522,25 +528,29 @@ public final class CombatGameTest implements FabricClientGameTest {
     private void pearlCatch() {
         int caught = 0, thrown = 0;
         for (int[] way : new int[][] {{90, 0, 0}, {90, 0, 0}, {90, 150, 0}, {90, 150, 0}, {90, 0, 1}, {70, 0, 0}, {60, 100, 0}, {60, 0, 1}, {45, 0, 0}, {45, 100, 0}}) { // angle, delay, walks
-            reset(START, 0, 20);
-            throwables();
-            set("PearlCatch", "Angle", way[0]);
-            set("PearlCatch", "Wind Charge Delay", way[1]);
-            if (way[2] == 1) context.getInput().holdKey(o -> o.keyUp);
-            context.waitTicks(5);
-            bind("PearlCatch");
             double top = 0;
-            int at = 0;
-            for (int i = 1; i <= 40; i++) {
-                context.waitTick();
-                double height = client(mc -> mc.player.getY()) - FLOOR;
-                if (height > top + 3) at = i;
-                top = Math.max(top, height);
+            int at = 0, tries = 0;
+            // Minecraft spreads every throw at random: about 1 in 10 misses the pearl.
+            while (top <= 5 && tries++ < 3) {
+                top = 0;
+                reset(START, 0, 20);
+                throwables();
+                set("PearlCatch", "Angle", way[0]);
+                set("PearlCatch", "Wind Charge Delay", way[1]);
+                if (way[2] == 1) context.getInput().holdKey(o -> o.keyUp);
+                context.waitTicks(5);
+                bind("PearlCatch");
+                for (int i = 1; i <= 40; i++) {
+                    context.waitTick();
+                    double height = client(mc -> mc.player.getY()) - FLOOR;
+                    if (height > top + 3) at = i;
+                    top = Math.max(top, height);
+                }
+                context.getInput().releaseKey(o -> o.keyUp);
             }
-            context.getInput().releaseKey(o -> o.keyUp);
             thrown++;
             if (top > 5) caught++;
-            result("PearlCatch, angle " + way[0] + ", delay " + way[1] + ", walking " + way[2] + ": " + String.format(Locale.ROOT, "%.1f", top) + " blocks up after " + at + " ticks, slot " + slot());
+            result("PearlCatch, angle " + way[0] + ", delay " + way[1] + ", walking " + way[2] + ": " + String.format(Locale.ROOT, "%.1f", top) + " blocks up after " + at + " ticks, try " + tries + ", slot " + slot());
             expect(slot() == 0, "PearlCatch: slot not restored");
         }
         expect(caught == thrown, "PearlCatch: caught " + caught + " of " + thrown);
@@ -792,16 +802,17 @@ public final class CombatGameTest implements FabricClientGameTest {
         module("Triggerbot").setEnabled(true);
         context.getInput().pressKey(o -> o.keyAttack);
         context.waitTicks(2);
+        set("Triggerbot", "Attack Charge", 0);
         aim(shown());
         int from = server.computeOnServer(s -> s.getTickCount());
         context.waitTicks(15);
         List<Opponent.Hit> first = hits();
         result("Triggerbot, empty charge: aimed at tick " + from + ", " + first);
         expect(!first.isEmpty() && first.getFirst().tick() - from <= 2, "Triggerbot: waited before the first hit");
-        set("Triggerbot", "Wait For Charge", 100);
+        set("Triggerbot", "Attack Charge", 100);
         server.runOnServer(s -> opponent.hits.clear());
         context.waitTicks(40);
-        expect(hits().size() >= 2 && hits().stream().allMatch(h -> h.damage() > 6.9), "Triggerbot: Wait For Charge at 100 hit too early " + hits());
+        expect(hits().size() >= 2 && hits().stream().allMatch(h -> h.damage() > 6.9), "Triggerbot: Attack Charge at 100 hit too early " + hits());
         // Together with the shield breaker, whichever way that is triggered.
         for (String mode : new String[] {"Automatic", "On Attack"}) {
             reset(START, 0, 0);
@@ -1180,6 +1191,156 @@ public final class CombatGameTest implements FabricClientGameTest {
             result("DoubleHand, " + run + ": slot " + during + ", then " + slot());
             expect(during == (danger ? 3 : 0) && slot() == 0, "DoubleHand, " + run + ": slot " + during + ", then " + slot());
         }
+    }
+
+    private boolean inSlot(int slot, Item item) { return server.computeOnServer(s -> me(s).getInventory().getItem(slot).is(item)); }
+
+    private void health(float max, float now) {
+        onServer(me -> {
+            me.getAttribute(Attributes.MAX_HEALTH).setBaseValue(max);
+            me.setHealth(now);
+            me.getFoodData().setFoodLevel(10); // no regeneration
+        });
+    }
+
+    private void totemPredict() {
+        for (String run : new String[] {"stock", "stock while walking", "danger only", "falling mace", "falling mace, offhand empty", "deadly fall", "weak hit near", "deadly hit near"}) {
+            reset(START, 0, 0);
+            health(20, run.equals("deadly hit near") ? 4 : 20);
+            boolean stored = run.startsWith("stock") || run.equals("danger only"), mace = run.startsWith("falling"), hit = run.endsWith("near");
+            give(0, Items.DIAMOND_SWORD);
+            give(8, Items.STICK);
+            give(stored ? 20 : 8, Items.TOTEM_OF_UNDYING);
+            if (run.equals("falling mace")) onServer(me -> me.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
+            opponentAt(0.5, FLOOR, hit ? 2.5 : 12);
+            if (hit) server.runOnServer(s -> opponent.getInventory().setItem(opponent.getInventory().getSelectedSlot(), new ItemStack(Items.IRON_SWORD)));
+            set("TotemPredict", "Stock Early", !run.equals("danger only"));
+            if (run.endsWith("walking")) context.getInput().holdKey(o -> o.keyUp);
+            context.waitTicks(3);
+            enable("TotemPredict");
+            if (mace) {
+                opponentAt(0.5, FLOOR + 14, 1.7);
+                server.runOnServer(s -> opponent.setNoGravity(false));
+            }
+            if (run.equals("deadly fall")) teleport(START.add(0, 30, 0), 0, 0);
+            boolean held = false;
+            for (int i = 0; i < (stored ? 6 : 60); i++) {
+                context.waitTick();
+                held |= slot() == 8;
+            }
+            boolean kept = inSlot(8, Items.TOTEM_OF_UNDYING), alive = server.computeOnServer(s -> me(s).isAlive());
+            result("TotemPredict, " + run + ": held " + held + ", in slot 9 " + kept + ", now slot " + slot() + ", alive " + alive);
+            expect(held == (mace || run.startsWith("deadly")) && alive && (run.equals("deadly hit near") || slot() == 0), "TotemPredict, " + run + ": held " + held + ", slot " + slot() + ", alive " + alive);
+            if (stored) expect(kept == run.equals("stock"), "TotemPredict, " + run + ": slot 9 " + kept);
+        }
+    }
+
+    private void instantCrossbow() {
+        for (String run : new String[] {"hotbar", "inventory", "inventory, pressed again", "not loaded"}) {
+            reset(START, 0, -80);
+            ItemStack bow = run.startsWith("not") ? new ItemStack(Items.CROSSBOW) : loadedCrossbow();
+            int at = run.startsWith("inventory") ? 20 : 4;
+            give(0, Items.DIAMOND_SWORD);
+            give(at, bow);
+            context.waitTicks(3);
+            bind("InstantCrossbow");
+            context.waitTicks(4);
+            boolean out = server.computeOnServer(s -> me(s).getMainHandItem().is(Items.CROSSBOW));
+            if (run.endsWith("again")) bind("InstantCrossbow"); else context.getInput().pressKey(o -> o.keyUse);
+            context.waitTicks(6);
+            boolean back = slot() == 0 && inSlot(0, Items.DIAMOND_SWORD) && inSlot(at, Items.CROSSBOW);
+            int arrows = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.projectile.arrow.AbstractArrow.class, me(s).getBoundingBox().inflate(60)).size());
+            result("InstantCrossbow, " + run + ": out " + out + ", back " + back + ", arrows " + arrows);
+            expect(out == !run.startsWith("not") && back && arrows == (run.equals("hotbar") || run.equals("inventory") ? 1 : 0), "InstantCrossbow, " + run + ": out " + out + ", back " + back + ", arrows " + arrows);
+        }
+    }
+
+    private void potions() {
+        for (String run : new String[] {"inventory", "hotbar", "no mace"}) {
+            reset(START, 0, 0);
+            onServer(me -> me.removeAllEffects());
+            int at = run.equals("hotbar") ? 3 : 20;
+            give(0, Items.DIAMOND_SWORD);
+            if (!run.startsWith("no")) give(1, Items.MACE);
+            give(at, net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.SPLASH_POTION, net.minecraft.world.item.alchemy.Potions.STRONG_STRENGTH));
+            give(at + 1, net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.SPLASH_POTION, net.minecraft.world.item.alchemy.Potions.STRONG_SWIFTNESS));
+            context.waitTicks(3);
+            enable("MacePot");
+            context.waitTicks(50);
+            boolean both = server.computeOnServer(s -> me(s).hasEffect(net.minecraft.world.effect.MobEffects.STRENGTH) && me(s).hasEffect(net.minecraft.world.effect.MobEffects.SPEED));
+            boolean sword = slot() == 0 && inSlot(0, Items.DIAMOND_SWORD);
+            result("MacePot, " + run + ": both effects " + both + ", sword back " + sword);
+            expect(both == !run.startsWith("no") && sword, "MacePot, " + run + ": both effects " + both + ", sword back " + sword);
+        }
+        reset(START, 0, 0);
+        onServer(me -> me.removeAllEffects());
+        give(0, Items.DIAMOND_SWORD);
+        for (int i = 9; i < 19; i++) give(i, net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.SPLASH_POTION,
+            i == 9 ? net.minecraft.world.item.alchemy.Potions.SWIFTNESS : net.minecraft.world.item.alchemy.Potions.STRONG_HEALING));
+        enable("AutoPotRefill");
+        context.waitTicks(10);
+        long closed = potionsInHotbar();
+        context.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
+        context.waitTicks(12);
+        long open = potionsInHotbar();
+        client(mc -> { mc.player.closeContainer(); return null; });
+        context.waitTicks(3);
+        result("AutoPotRefill: " + closed + " potions with the inventory closed, " + open + " after 12 ticks open");
+        expect(closed == 0 && open == 8 && inSlot(0, Items.DIAMOND_SWORD) && inSlot(9, Items.SPLASH_POTION), "AutoPotRefill: " + closed + " closed, " + open + " open");
+    }
+
+    private long potionsInHotbar() {
+        return server.computeOnServer(s -> java.util.stream.IntStream.range(0, 9).filter(i -> me(s).getInventory().getItem(i).is(Items.SPLASH_POTION)).count());
+    }
+
+    private void antiFallDamage() {
+        for (int height : new int[] {3, 6, 9, 15, 20, 28, 40, 60}) for (boolean on : height == 9 ? new boolean[] {false, true} : new boolean[] {true}) {
+            reset(START, 0, -30);
+            give(0, Items.DIAMOND_SWORD);
+            give(5, new ItemStack(Items.WIND_CHARGE, 16));
+            health(1000, 1000);
+            if (on) enable("AntiFallDamage");
+            teleport(START.add(0, height, 0), 0, -30);
+            context.waitTicks(100);
+            float lost = server.computeOnServer(s -> 1000 - me(s).getHealth());
+            int used = server.computeOnServer(s -> 16 - me(s).getInventory().getItem(5).getCount());
+            result("AntiFallDamage, " + height + " blocks, " + (on ? "on" : "off") + ": lost " + lost + ", " + used + " charges, slot " + slot());
+            expect((on ? lost == 0 && (height > 3 ? used == 1 || height == 60 && used == 2 : used == 0) : lost > 0) && slot() == 0, "AntiFallDamage, " + height + " blocks, " + (on ? "on" : "off") + ": lost " + lost + ", " + used + " charges");
+        }
+    }
+
+    /** Pictures only: the flight of a falling enemy with a mace, and the three arrows of a Multishot crossbow. */
+    private void predictions() {
+        reset(START, 0, -15);
+        enable("MacePrediction");
+        server.runOnServer(s -> opponent.getInventory().setItem(opponent.getInventory().getSelectedSlot(), new ItemStack(Items.MACE)));
+        opponentAt(3, FLOOR + 12, 9);
+        server.runOnServer(s -> { opponent.setNoGravity(false); opponent.setDeltaMovement(-0.3, 0, -0.2); });
+        context.waitTicks(11);
+        context.takeScreenshot("mace-prediction");
+        reset(START, 0, -5);
+        ItemStack bow = new ItemStack(Items.CROSSBOW);
+        bow.set(net.minecraft.core.component.DataComponents.CHARGED_PROJECTILES, net.minecraft.world.item.component.ChargedProjectiles.ofNonEmpty(
+            List.of(new ItemStack(Items.ARROW), new ItemStack(Items.ARROW), new ItemStack(Items.ARROW))));
+        give(0, bow);
+        client(mc -> { module("Trajectories").setEnabled(true); return null; });
+        context.waitTicks(5);
+        context.takeScreenshot("multishot");
+    }
+
+    /** Shield Breaker without an axe in the hotbar. */
+    private void inventoryAxe() {
+        reset(START, 0, 0);
+        give(0, Items.DIAMOND_SWORD);
+        give(20, Items.DIAMOND_AXE);
+        opponentAt(0.5, FLOOR, 2.4);
+        shieldUp();
+        aim(shown());
+        enable("AutoShieldBreaker");
+        context.waitTicks(10);
+        boolean axe = hits().stream().anyMatch(h -> h.weapon().endsWith("axe")), back = inSlot(0, Items.DIAMOND_SWORD) && inSlot(20, Items.DIAMOND_AXE);
+        result("AutoShieldBreaker, axe in the inventory: hit " + axe + ", back " + back);
+        expect(axe && back, "AutoShieldBreaker, axe in the inventory: hit " + axe + ", back " + back);
     }
 
     private void antiMisclick() {

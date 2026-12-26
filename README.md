@@ -54,30 +54,36 @@ Manual attacks still work. The client can only check players loaded in your worl
 
 Use these only on worlds and servers that allow them. None of them promises a hit or a kill. "Bind" modules act once per key press, the others react to what you do.
 
-Every category is split into sections; in Combat each one is a game mode. Crystal holds Auto Hit Crystal, Safe Anchor, Anchor Macro and Over Totem; Auto Mace (its `Auto Hit` also smashes for you) is in Spear x Mace and Auto Shield Breaker in UHC. The others:
+Every category is split into sections; in Combat each one is a game mode. Crystal holds Auto Hit Crystal, Safe Anchor, Anchor Macro and Over Totem; Auto Mace is in Spear x Mace: it swaps and smashes in one tick, after an axe hit on a raised shield (`Auto Hit` Off only pulls out the mace). Auto Shield Breaker is in UHC and also takes an axe from your inventory. The others:
 
 | Module | Mode | Start | What it does | Limits |
 | --- | --- | --- | --- | --- |
 | Insta Cart | Cart | shot with a Flame bow | rail, then TNT minecart in front of the arrow | needs a short draw: a full draw leaves your reach before the cart exists. `Turn Shot` turns the shot to a spot in reach when you aim at a player above or below; three blocks above the floor, none is |
 | Xbow Cart | Cart | bind | rail, fire and TNT minecart next to the player closest to your crosshair, then the shot, one per tick | needs a loaded crossbow, flint and steel and floor for cart and fire in reach; the blast also hurts you |
 | DTap | Spear x Mace | your charged spear hits while you fall | one mace hit | needs more than 1.5 blocks of fall |
-| Lunge Swap | Spear x Mace | bind | swaps to a Lunge spear and jabs at once, or once charged; press again to chain lunges | Minecraft allows no jab before the attack is charged, about 0.3 s after the last one; the server decides the distance (Lunge level); no lunge in water, riding, gliding or hungry |
+| Lunge Swap | Spear x Mace | bind | swaps to a Lunge spear and jabs in the same tick, or as soon as the server takes it; press again to chain lunges | Minecraft allows no jab earlier than 250 ms before the full charge; the server decides the distance (Lunge level); no lunge in water, riding, gliding or hungry |
 | Pearl Grappling | Spear x Mace | bind | throws a pearl at the player closest to your crosshair within `FOV`, optional mace hit | you arrive beside the player; it can miss a player who was launched or changed direction less than 0.35 s ago |
-| Pearl Catch | Spear x Mace | bind | throws a pearl up and a wind charge into it: you arrive 10 blocks up or higher, `Wind Charge Delay` adds height and `Angle` distance | needs open sky; Minecraft's random spread can make the charge miss |
+| Pearl Catch | Spear x Mace | bind | throws a pearl up and a wind charge into it: you arrive about 20 blocks up, or 13 with `Wind Charge Delay` at 0; `Angle` adds distance | needs open sky; Minecraft's random spread makes some charges miss, more of them the higher you go |
+| Anti Fall Damage | Spear x Mace | a fall of `Min Fall Distance` or more | throws a wind charge under you just before you land, so the fall does no damage | needs wind charges in the hotbar; waits while you have a mace and an enemy within `Mace Range` |
+| Mace Prediction | Spear x Mace | an enemy in the air with a mace | draws the flight, the landing and what a hit reaches from there, in `Danger Color` when that is you | not for gliding players; knows only what the server sent so far |
 | Quick Throw | Spear x Mace | one key per item | throws a pearl, wind charge or splash potion where you look and goes back to your slot | |
 | Auto Cobweb | UHC | bind | one try to put a cobweb at the feet of the player you look at, or up to 1 block below | says so when no spot is reachable |
 | Auto Drain | UHC | your crosshair on a water or lava source | scoops it with an empty bucket from the hotbar and goes back to your slot; `Keep Own` leaves what you poured | you aim; flowing water cannot be scooped |
-| Auto Pot | UHC | your health at or below `Health` | throws one splash potion of healing at your feet and goes back to your slot; the next one only after that one landed | hotbar potions only |
+| Instant Crossbow | UHC | bind | takes a loaded crossbow in hand, from the hotbar or the inventory, and puts it back after the shot or on the next press | from the inventory only while you stand still, or with `While Moving` |
+| Auto Pot | Nether Pot | your health at or below `Health` | throws one splash potion of healing at your feet and goes back to your slot; the next one only after that one landed | hotbar potions only |
+| Mace Pot | Nether Pot | a mace in your hotbar and no strength or speed | throws the splash potions at your feet, from the hotbar or the inventory | from the inventory only while you stand still, or with `While Moving` |
+| Auto Pot Refill | Nether Pot | your open inventory | fills empty hotbar slots with splash potions, one per tick | |
 | Jump Reset | Sword | a hit knocks you back | jumps in the same tick; Training only measures your timing | helps while you run at the attacker, not while standing |
 | Kb Displacement | Sword | charged sprint hit | sends the sprint knockback to one side, or towards you at 180° | your hit lands one tick later; above 60° you step that way for that tick |
 | WTap | Sword | sprint hit on a player | lets go of W for `Hold Length` | |
 | STap | Sword | hit on a player | presses S for `Hold Length` | |
 | Aim Assist | Sword | your mouse moves near a player | helps the camera onto the player at `Speed` or slower, and stops there | does nothing while the mouse is still; the turn itself can be detected |
 | Hit Select | Sword | your click on a player | drops clicks that would deal no damage, or that come on the way up of a jump | |
-| Triggerbot | Sword | a player under your crosshair | hits at once and again when the last hit wears off; `Wait For Charge` at 100% keeps full damage; breaks shields with Auto Shield Breaker on | you aim; not with a spear |
+| Triggerbot | Sword | a player under your crosshair | hits once your attack has a random charge in `Attack Charge` (80 to 100%); 0 hits at once but weakly; breaks shields with Auto Shield Breaker on | you aim; not with a spear |
 | Silent Aura | Sword | a player in `Aim Range` and `FOV` | turns without moving your camera and hits | hits only in Minecraft's own reach; the turn itself can be detected |
 | Hit Swap | Spear x Mace | your click on a player | hits with an axe on a shield, a Density mace in a fall, else a Breach mace | the server decides the damage of a swapped hit |
-| Double Hand | Crystal | a crystal or charged anchor near you would kill | holds a hotbar totem in your main hand until the danger is over | sees only explosions that can happen next to you now |
+| Double Hand | Crystal | a crystal, a charged anchor, a falling mace or a hit near you would kill | holds a hotbar totem in your main hand until the danger is over | cannot know an enemy's strength potion; hits count only while your offhand has no totem |
+| Totem Predict | Crystal | as Double Hand, and a deadly fall | puts a totem from your inventory in hotbar slot 9 and holds it while something would kill you | fills slot 9 only while you stand still, or with `While Moving`; one kill it cannot see coming still kills |
 | Anti Misclick | Crystal | your right click | drops clicks that open an ender chest, put glowstone on the ground or charge an anchor twice | |
 
 **Bind Mode** in Safe Anchor, Triggerbot, Silent Aura, Aim Assist, Freecam and Free Look chooses between switching the module with its key and running it only while you hold the key.
@@ -99,7 +105,7 @@ Times are in milliseconds. The game acts once per tick (50 ms), so they round up
 | Module List | Visual / Screen | Your active modules in a corner of the screen, with their mode. |
 | Command Macro | Misc | Up to five keys, each sending its own command (`/home`) or chat message once per press. |
 | Item Highlight | Visual | Marks items below 15% durability in the hotbar and in every slot. |
-| Trajectories | Visual | Path and landing spot of the arrow, trident, pearl, potion or wind charge in your hand, and of pearls already in the air (**Pearls In Flight**). No water drag, and only the middle arrow of Multishot. |
+| Trajectories | Visual | Path and landing spot of the arrow, trident, pearl, potion or wind charge in your hand, and of pearls already in the air (**Pearls In Flight**). All three arrows of Multishot. No water drag. |
 | Player ESP | Visual / ESP | **Totem Pops**: the `-2` behind a name means two totems lost since that player last died. Counts only while the module is on. |
 | Storage ESP | Visual / ESP | **Machines** (off) also marks furnaces, dispensers, droppers, crafters and brewing stands. |
 | Item ESP | Visual / ESP | Also the Block ESP: pick any block under **Items**, each with its own color, and it shows through walls. |

@@ -12,8 +12,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 
 /**
- * While falling next to another player, pulls a mace out of the hotbar so the
- * smash attack is ready. Optionally switches back after landing.
+ * While falling next to another player, swaps to a hotbar mace and smashes in the same tick.
+ * With Auto Hit Off it only pulls the mace out, and switches back after landing.
  */
 public class AutoMace extends Module {
     private static final String OFF = "Off", CROSSHAIR = "Crosshair", SILENT = "Silent Aim";
@@ -21,14 +21,14 @@ public class AutoMace extends Module {
     private static final int REST_TICKS = 10;
 
     private final HeaderSetting hTrigger = add(new HeaderSetting("Trigger"));
-    private final NumberSetting minHeight = add(new NumberSetting("Min Fall Height", 5.0, 1.5, 60.0, 0.5).suffix(" blocks")
+    private final NumberSetting minHeight = add(new NumberSetting("Min Fall Height", 2.0, 1.5, 60.0, 0.5).suffix(" blocks")
         .desc("Fall distance required before the mace is pulled out."));
     private final NumberSetting range = add(new NumberSetting("Player Range", 5.0, 2.0, 12.0, 0.5).suffix(" blocks")
         .desc("A player must be at least this close."));
     private final BoolSetting onlyBelow = add(new BoolSetting("Only Below", false).desc("Only trigger when the player is below you."));
     private final HeaderSetting hHit = add(new HeaderSetting("Hit"));
-    private final ModeSetting autoHit = add(new ModeSetting("Auto Hit", OFF, OFF, CROSSHAIR, SILENT)
-        .desc("Smashes once you fell far enough. Crosshair: the player you aim at. Silent Aim: turns to the closest one in Player Range."));
+    private final ModeSetting autoHit = add(new ModeSetting("Auto Hit", SILENT, OFF, CROSSHAIR, SILENT)
+        .desc("Swaps to the mace and smashes in the same tick, first with an axe on a shield. Off: only pulls out the mace. Crosshair: the player you aim at. Silent Aim: turns to the closest one in Player Range."));
     private final HeaderSetting hIgnore = add(new HeaderSetting("Ignore"));
     private final BoolSetting ignoreTeam = add(new BoolSetting("Ignore Teammates", true));
     private final BoolSetting ignoreCreative = add(new BoolSetting("Ignore Creative", true));
@@ -38,7 +38,7 @@ public class AutoMace extends Module {
     private final RangeSetting backDelay = add(CombatRules.ms("Switch Back Delay", 250, 2000));
 
     /** {@code MaceItem.canSmashAttack}: at or below this fall a mace hits like any weapon. */
-    private static final double SMASH_FALL = 1.5;
+    static final double SMASH_FALL = 1.5;
 
     private int previousSlot = -1;
     private int landedTicks, waitTicks, rest;
@@ -46,7 +46,7 @@ public class AutoMace extends Module {
     private boolean aimed;
 
     public AutoMace() {
-        super("AutoMace", "Pulls up a mace from your hotbar when falling next to a player.", Category.COMBAT, "Spear x Mace");
+        super("AutoMace", "Smashes the player below you while you fall, and stuns a shield with an axe first.", Category.COMBAT, "Spear x Mace");
         backDelay.visibleWhen(switchBack::on);
     }
 
@@ -65,7 +65,7 @@ public class AutoMace extends Module {
             return;
         }
         swap.back(p);
-        if (autoHit.is(OFF) || rest > 0 || !AnchorMacro.canAct(p) || p.onGround() || p.fallDistance < minHeight.dbl()
+        if (autoHit.is(OFF) || rest > 0 || !AnchorMacro.canAct(p) || p.onGround() || p.isFallFlying() || p.fallDistance < minHeight.dbl()
                 || AnchorMacro.findInHotbar(p, Items.MACE) == AnchorMacro.NO_SLOT) {
             stopAiming();
             return;
@@ -92,7 +92,7 @@ public class AutoMace extends Module {
 
     @Override public void onTick() {
         LocalPlayer p = mc.player;
-        if (p == null || mc.level == null || p.isUsingItem() || Combo.busy() || swap.pending()) return; // a swap would end a spear charge
+        if (p == null || mc.level == null || p.isUsingItem() || Combo.busy() || swap.pending() || !autoHit.is(OFF)) return; // a swap would end a spear charge
 
         if (previousSlot != -1 && p.onGround()) {
             // landed: give the smash a moment, then restore the old slot

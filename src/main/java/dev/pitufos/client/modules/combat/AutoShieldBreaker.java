@@ -28,10 +28,14 @@ public final class AutoShieldBreaker extends Module {
         .desc("Only hits shields turned towards you. Off: any raised shield."));
     private final BoolSetting swapBack = add(new BoolSetting("Swap Back", true)
         .desc("Returns to the previous item after the hit."));
+    private final BoolSetting fromInventory = add(new BoolSetting("From Inventory", true)
+        .desc("Without an axe in your hotbar, takes one from your inventory for the hit."));
+    private final BoolSetting moving = add(Borrow.whileMoving());
     private final BoolSetting stun = add(new BoolSetting("Stun", false)
         .desc("Swaps back and hits again in the next tick."));
 
     private final SlotSwap swap = new SlotSwap();
+    private final Borrow borrow = new Borrow();
     /** Gets the second hit in the next tick. */
     private Player stunned;
     private int tickCounter, backAt, restUntil;
@@ -39,12 +43,14 @@ public final class AutoShieldBreaker extends Module {
     public AutoShieldBreaker() {
         super("AutoShieldBreaker", "Breaks the shield of the player you aim at with an axe.", Category.COMBAT, "UHC");
         instance = this;
+        moving.visibleWhen(fromInventory::on);
     }
 
     @Override
     public void onDisable() {
         stunned = null;
         if (mc.player != null) putBack(mc.player); else swap.forget();
+        borrow.forget(); // when no click was allowed
     }
 
     @Override
@@ -54,6 +60,7 @@ public final class AutoShieldBreaker extends Module {
         if (p == null || mc.level == null) {
             stunned = null;
             swap.forget();
+            borrow.forget();
             return;
         }
         Player again = stunned;
@@ -63,8 +70,8 @@ public final class AutoShieldBreaker extends Module {
             if (AnchorMacro.canAct(p) && crosshairPlayer(p) == again) hit(p, again);
             return;
         }
-        if (swap.pending()) {
-            if (tickCounter >= backAt) putBack(p);
+        if (swap.pending() || borrow.pending()) {
+            if (tickCounter >= backAt && AnchorMacro.canAct(p)) putBack(p);
             return;
         }
         strike(p, mode.is(ON_ATTACK));
@@ -72,7 +79,7 @@ public final class AutoShieldBreaker extends Module {
 
     /** For the modules that hit by themselves: their hit counts as the click of On Attack. True when the axe took it. */
     static boolean breakFor(LocalPlayer p) {
-        return instance.isEnabled() && instance.mode.is(ON_ATTACK) && !instance.swap.pending() && instance.strike(p, false);
+        return instance.isEnabled() && instance.mode.is(ON_ATTACK) && !instance.swap.pending() && !instance.borrow.pending() && instance.strike(p, false);
     }
 
     private boolean strike(LocalPlayer p, boolean needsClick) {
@@ -81,10 +88,11 @@ public final class AutoShieldBreaker extends Module {
         Player target = crosshairPlayer(p);
         if (target == null || !target.isBlocking() || facing.on() && !faces(target.getYHeadRot(), p.position().subtract(target.position()))) return false;
         int axe = findAxe(p);
-        if (axe == AnchorMacro.NO_SLOT) return false;
+        int stored = axe == AnchorMacro.NO_SLOT && fromInventory.on() ? CombatRules.find(p, 9, 36, stack -> stack.is(ItemTags.AXES)) : AnchorMacro.NO_SLOT;
+        if (axe == AnchorMacro.NO_SLOT && (stored == AnchorMacro.NO_SLOT || !Borrow.allowed(p, moving.on()))) return false;
         // Last check: a click taken here must become the axe hit.
         if (needsClick && !mc.options.keyAttack.consumeClick()) return false;
-        swap.to(p, axe);
+        if (axe != AnchorMacro.NO_SLOT) swap.to(p, axe); else borrow.take(p, stored, moving.on());
         hit(p, target);
         backAt = tickCounter + CombatRules.ticks(delay);
         restUntil = tickCounter + Math.max(1, CombatRules.ticks(breakCooldown)); // one hit per tick
@@ -94,6 +102,7 @@ public final class AutoShieldBreaker extends Module {
 
     private void putBack(LocalPlayer p) {
         if (swapBack.on()) swap.back(p); else swap.forget();
+        if (swapBack.on()) borrow.back(p, moving.on()); else borrow.forget();
     }
 
     static void hit(LocalPlayer p, Player target) {

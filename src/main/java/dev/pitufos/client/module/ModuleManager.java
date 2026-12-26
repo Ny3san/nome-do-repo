@@ -6,9 +6,15 @@ import dev.pitufos.client.gui.ClickGuiScreen;
 import dev.pitufos.client.modules.visual.NoBlindness;
 import dev.pitufos.client.modules.combat.AimAssist;
 import dev.pitufos.client.modules.combat.AnchorMacro;
+import dev.pitufos.client.modules.combat.AntiFallDamage;
 import dev.pitufos.client.modules.combat.AntiMisclick;
 import dev.pitufos.client.modules.combat.AutoDrain;
 import dev.pitufos.client.modules.combat.AutoPot;
+import dev.pitufos.client.modules.combat.AutoPotRefill;
+import dev.pitufos.client.modules.combat.InstantCrossbow;
+import dev.pitufos.client.modules.combat.MacePot;
+import dev.pitufos.client.modules.combat.MacePrediction;
+import dev.pitufos.client.modules.combat.TotemPredict;
 import dev.pitufos.client.modules.combat.DoubleHand;
 import dev.pitufos.client.modules.combat.SafeAnchor;
 import dev.pitufos.client.modules.visual.DurabilityNumbers;
@@ -80,6 +86,7 @@ public final class ModuleManager {
         modules.add(new HitSelect()); // before the modules that take the player's clicks
         modules.add(new OverTotem()); // before every module that swaps or clicks: Hotbar Refill takes the slot for a tick
         modules.add(new DoubleHand()); // before the modules that click
+        modules.add(new TotemPredict()); // like DoubleHand
         modules.add(new AutoHitCrystal());
         modules.add(new SafeAnchor()); // before AnchorMacro, which waits for it
         modules.add(new AnchorMacro());
@@ -91,10 +98,15 @@ public final class ModuleManager {
         modules.add(new AutoCobweb());
         modules.add(new AutoDrain());
         modules.add(new AutoPot());
+        modules.add(new AutoPotRefill());
+        modules.add(new MacePot());
+        modules.add(new InstantCrossbow());
         modules.add(new DTap());
         modules.add(new LungeSwap());
         modules.add(new PearlGrappling());
         modules.add(new PearlCatch());
+        modules.add(new AntiFallDamage());
+        modules.add(new MacePrediction());
         modules.add(new QuickThrow());
         modules.add(new JumpReset());
         modules.add(new KbDisplacement());

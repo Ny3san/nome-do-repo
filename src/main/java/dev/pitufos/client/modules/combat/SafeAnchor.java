@@ -18,8 +18,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -335,20 +333,6 @@ public final class SafeAnchor extends Module {
 
         damage = net.minecraft.world.damagesource.CombatRules.getDamageAfterAbsorb(p, damage,
             source, p.getArmorValue(), (float) p.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
-        var resistance = p.getEffect(MobEffects.RESISTANCE);
-        if (resistance != null) damage *= Math.max(0, 1 - 0.2f * (resistance.getAmplifier() + 1));
-        return net.minecraft.world.damagesource.CombatRules.getDamageAfterMagicAbsorb(damage, blastProtection(p));
-    }
-
-    private static int blastProtection(Player p) {
-        int points = 0;
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            if (slot.getType() != EquipmentSlot.Type.HUMANOID_ARMOR) continue;
-            for (var enchantment : p.getItemBySlot(slot).getEnchantments().entrySet()) {
-                if (enchantment.getKey().is(Enchantments.PROTECTION)) points += enchantment.getIntValue();
-                if (enchantment.getKey().is(Enchantments.BLAST_PROTECTION)) points += 2 * enchantment.getIntValue();
-            }
-        }
-        return points;
+        return CombatRules.resisted(p, damage, Enchantments.BLAST_PROTECTION, 2);
     }
 }

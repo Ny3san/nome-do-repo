@@ -21,6 +21,8 @@ public final class LungeSwap extends Combo {
     /** Ticks a swap costs, because it starts the charge over. */
     private static final int SWAP_TICKS = 2;
     private static final double BASE_ATTACK_SPEED = 4;
+    /** The server takes a jab 5 ticks before the full charge; one tick is left for uneven packets. */
+    private static final int EARLY = 4;
 
     private final RangeSetting lungeDelay = add(CombatRules.ms("Lunge Delay", 0, 1000));
     private final BoolSetting fastCharge = add(new BoolSetting("Fast Charge", true));
@@ -32,7 +34,7 @@ public final class LungeSwap extends Combo {
 
     public LungeSwap() {
         super("LungeSwap", "The bind swaps to your Lunge spear and jabs, which throws you forward.", "Spear x Mace", true);
-        lungeDelay.desc("Random time between the key and the lunge. 0 lunges at once, or as soon as the attack is charged: Minecraft allows no spear jab before.");
+        lungeDelay.desc("Random time between the key and the lunge. 0 lunges at once, or as soon as the server takes the jab, 200 ms before the attack is fully charged.");
         fastCharge.desc("Holds your fastest hotbar item while the attack charges, if that is quicker. It is not used up.");
         mace.desc("After the lunge, smashes the player you aim at once you fall far enough.");
         window.desc("Time after the lunge in which the smash may happen.").visibleWhen(mace::on);
@@ -74,9 +76,9 @@ public final class LungeSwap extends Combo {
             fail("the spear is gone");
             return;
         }
-        if (waitTicks-- > 0 || p.cannotAttackWithItem(spear, 0)) {
+        if (waitTicks-- > 0 || p.cannotAttackWithItem(spear, EARLY)) {
             // The charge so far in ticks; the client learns the speed of the held item only from the server, so that comes from the item.
-            double left = chargeTicks(p.getMainHandItem()) - p.getAttackStrengthScale(0) * p.getCurrentItemAttackStrengthDelay();
+            double left = chargeTicks(p.getMainHandItem()) - p.getAttackStrengthScale(0) * p.getCurrentItemAttackStrengthDelay() - EARLY;
             int fast = findFast(p);
             if (fastCharge.on() && chargeTicks(p.getInventory().getItem(fast)) + SWAP_TICKS < left) swap.to(p, fast);
             return;

@@ -19,7 +19,7 @@ public final class PearlCatch extends Combo {
     private static final double STEEPEST = 89.9;
 
     private final NumberSetting angle = add(new NumberSetting("Angle", 90, 40, 90, 1).suffix("°"));
-    private final RangeSetting chargeDelay = add(CombatRules.ms("Wind Charge Delay", 0, 500));
+    private final RangeSetting chargeDelay = add(CombatRules.ms("Wind Charge Delay", 120, 500));
 
     private List<Vec3> pearl;
     private int flown, wait;
@@ -27,7 +27,7 @@ public final class PearlCatch extends Combo {
     public PearlCatch() {
         super("PearlCatch", "Press the bind: throws a pearl up and a wind charge into it, which takes you high up for a mace hit.", "Spear x Mace", true);
         angle.desc("90 is straight up. Less also takes you forward, the way you look.");
-        chargeDelay.desc("Random time between the two throws. Longer takes you higher.");
+        chargeDelay.desc("Random time between the two throws. Longer takes you higher: 0 about 10 blocks, 120 about 20.");
         add(delay);
         addSwapBack();
     }

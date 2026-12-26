@@ -27,6 +27,8 @@ public final class Track {
     /** Keys of a player who ran before the jump. */
     private Vec3 run = Vec3.ZERO;
     private int seen;
+    /** Height where the current fall started. */
+    private double peak;
 
     /** Called for every position the server sends for {@code player}. */
     public static void packet(Player player, Vec3 position) {
@@ -39,6 +41,7 @@ public final class Track {
             boolean ran = Math.abs(track.before.y) < 0.01 && track.before.horizontalDistance() > 0.2;
             track.run = ran ? track.before.multiply(1, 0, 1).normalize().scale(KEYS) : Vec3.ZERO;
         }
+        if (track.at == null || position.y >= track.at.y || player.onGround()) track.peak = position.y;
         track.at = position;
         track.seen = player.tickCount;
     }
@@ -59,6 +62,12 @@ public final class Track {
             double far = way.horizontalDistance(), kept = far > room ? room / far : 1;
             return from.subtract(shown).add(way.x * kept, Math.max(way.y, -drop), way.z * kept);
         };
+    }
+
+    /** Blocks {@code player} fell since the highest point; the server sends no fall distance. */
+    static double fallen(Player player) {
+        Track track = ALL.get(player);
+        return track == null || player.onGround() ? 0 : track.peak - track.at.y;
     }
 
     private static double free(Player player, Vec3 from, Vec3 way) {

@@ -6,21 +6,30 @@ import dev.pitufos.client.modules.misc.AntiBot;
 import dev.pitufos.client.rotation.Rotations;
 import dev.pitufos.client.setting.NumberSetting;
 import dev.pitufos.client.setting.RangeSetting;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.world.level.block.Blocks;
@@ -123,6 +132,55 @@ final class CombatRules {
     private static double crystalDamage(LocalPlayer p, Vec3 at, double exposure) {
         if (p.distanceToSqr(at) > CRYSTAL_BLAST * CRYSTAL_BLAST) return 0;
         return SafeAnchor.damage(p, at, CRYSTAL_BLAST, exposure, mc.level.damageSources().explosion(null, null));
+    }
+
+    /** What is left of {@code damage} after Resistance, Protection and the {@code special} enchantment with its points per level. */
+    static float resisted(Player p, float damage, ResourceKey<Enchantment> special, int perLevel) {
+        var resistance = p.getEffect(MobEffects.RESISTANCE);
+        if (resistance != null) damage *= Math.max(0, 1 - 0.2f * (resistance.getAmplifier() + 1));
+        int points = 0;
+        for (EquipmentSlot slot : EquipmentSlot.values()) if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR) {
+            ItemStack armor = p.getItemBySlot(slot);
+            points += enchantment(armor, Enchantments.PROTECTION) + perLevel * enchantment(armor, special);
+        }
+        return net.minecraft.world.damagesource.CombatRules.getDamageAfterMagicAbsorb(damage, points);
+    }
+
+    /** Critical hit with {@code weapon} on {@code p}, with what a mace adds after {@code fallen} blocks. Effects of the attacker are unknown. */
+    static double hitDamage(LocalPlayer p, Player attacker, ItemStack weapon, double fallen) {
+        if (p.getAbilities().invulnerable) return 0;
+        double damage = 1;
+        for (var entry : weapon.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY).modifiers())
+            if (entry.attribute().is(Attributes.ATTACK_DAMAGE)) damage += entry.modifier().amount();
+        if (weapon.is(Items.MACE)) damage += smashBonus(fallen) + 0.5 * enchantment(weapon, Enchantments.DENSITY) * fallen;
+        int sharpness = enchantment(weapon, Enchantments.SHARPNESS);
+        damage = damage * 1.5 + (sharpness == 0 ? 0 : 0.5 + 0.5 * sharpness);
+        double armor = p.getArmorValue() * (1 - 0.15 * enchantment(weapon, Enchantments.BREACH));
+        float left = net.minecraft.world.damagesource.CombatRules.getDamageAfterAbsorb(p, (float) damage,
+            mc.level.damageSources().playerAttack(attacker), (float) armor, (float) p.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
+        return resisted(p, left, Enchantments.PROTECTION, 0);
+    }
+
+    /** {@code MaceItem.getAttackDamageBonus}: 4 per block for the first 3 blocks, then 2 up to 8, then 1. */
+    static double smashBonus(double fallen) {
+        if (fallen <= AutoMace.SMASH_FALL) return 0;
+        return fallen <= 3 ? 4 * fallen : fallen <= 8 ? 12 + 2 * (fallen - 3) : 22 + fallen - 8;
+    }
+
+    /** Farthest floor that is looked for below a falling player. */
+    private static final double FLOOR = 40;
+
+    /** Blocks between the player's feet and the floor below; infinite when it is far or water takes the fall. */
+    static double drop(LocalPlayer p) {
+        double drop = -Entity.collideBoundingBox(p, new Vec3(0, -FLOOR, 0), p.getBoundingBox(), mc.level, List.of()).y;
+        BlockHitResult below = mc.level.clip(new ClipContext(p.position(), p.position().subtract(0, FLOOR, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.WATER, p));
+        return drop >= FLOOR || !mc.level.getFluidState(below.getBlockPos()).isEmpty() ? Double.POSITIVE_INFINITY : drop;
+    }
+
+    /** First inventory slot from {@code from} to before {@code to} whose item is {@code wanted}, or NO_SLOT. 0 to 8 is the hotbar. */
+    static int find(LocalPlayer p, int from, int to, Predicate<ItemStack> wanted) {
+        for (int i = from; i < to; i++) if (wanted.test(p.getInventory().getItem(i))) return i;
+        return AnchorMacro.NO_SLOT;
     }
 
     /** A module clicks right now, not the player. */

@@ -52,6 +52,7 @@ def renames = [
     [/\bgui\.hud\b/, 'gui'],
     [/\baddClientSystemMessage\(/, 'addMessage('],
     [/\bmc\.player\.sendSystemMessage\(/, 'mc.gui.getChat().addMessage('],
+    [/\bloaded\.items\(\)/, 'loaded.getItems()'],
     [/\bmc\.player\.sendOverlayMessage\((.*)\);$/, 'mc.gui.setOverlayMessage($1, false);'],
     // game
     [/\bContainerInput\b/, 'ClickType'],

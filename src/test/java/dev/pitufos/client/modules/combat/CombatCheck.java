@@ -49,6 +49,11 @@ public final class CombatCheck {
         check("perfect".equals(JumpReset.verdict(0)) && "early (-50 ms)".equals(JumpReset.verdict(-1)) && "late (+150 ms)".equals(JumpReset.verdict(3))
             && JumpReset.verdict(4) == null && JumpReset.verdict(-2) == null, "Jump Reset compares -1 to +3 ticks");
 
+        check(CombatRules.smashBonus(1.5) == 0 && CombatRules.smashBonus(3) == 12 && CombatRules.smashBonus(8) == 22 && CombatRules.smashBonus(20) == 34, "Mace damage per block of fall");
+        // From 2 blocks up at 0.84 per tick the charge lands in the second tick, with the feet still above the floor.
+        double burst = AntiFallDamage.burstHeight(2, 1.62, -0.84, -0.78);
+        check(burst > 0.2 && burst < 0.3 && AntiFallDamage.burstHeight(0.5, 1.62, -0.84, -0.78) <= 0, "Burst before the landing");
+
         AABB standing = new AABB(0.2, 64, 0.2, 0.8, 65.8, 0.8);
         check(AutoCobweb.catches(new BlockPos(0, 64, 0), standing) && !AutoCobweb.catches(new BlockPos(1, 64, 0), standing), "Web at the feet, not beside them");
         check(!AutoCobweb.catches(new BlockPos(0, 65, 0), standing), "Web at the head is not under the player");

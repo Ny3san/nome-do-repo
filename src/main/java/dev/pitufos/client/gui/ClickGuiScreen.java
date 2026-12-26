@@ -61,6 +61,7 @@ public class ClickGuiScreen extends Screen {
         GROUPS.put("Cart", Items.TNT_MINECART);
         GROUPS.put("Spear x Mace", Items.MACE);
         GROUPS.put("UHC", Items.GOLDEN_APPLE);
+        GROUPS.put("Nether Pot", Items.SPLASH_POTION);
         GROUPS.put("Sword", Items.DIAMOND_SWORD);
         GROUPS.put("Air", Items.FEATHER);
         GROUPS.put("Ground", Items.LEATHER_BOOTS);

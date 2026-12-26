@@ -27,14 +27,18 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Flight path of the projectile in hand. shortcut: no water drag and no Multishot side arrows, as in {@link Ballistics}. */
+/** Flight path of the projectile in hand. shortcut: no water drag, as in {@link Ballistics}. */
 public final class Trajectories extends Module {
     /** How an item flies: {@code tilt} is added to the pitch, {@code arrow} moves before it slows down. */
-    private record Shot(double speed, double gravity, double drag, float tilt, boolean arrow, boolean carried) {}
+    private record Shot(double speed, double gravity, double drag, float tilt, boolean arrow, boolean carried, boolean spread) {
+        Shot(double speed, double gravity, double drag, float tilt, boolean arrow, boolean carried) { this(speed, gravity, drag, tilt, arrow, carried, false); }
+    }
 
     private static final Shot THROWN = new Shot(1.5, 0.03, 0.99, 0, false, true), POTION = new Shot(0.5, 0.05, 0.99, -20, false, true),
         EXPERIENCE = new Shot(0.7, 0.07, 0.99, -20, false, true), WIND = new Shot(1.5, 0, 1, 0, false, true),
-        TRIDENT = new Shot(2.5, 0.05, 0.99, 0, true, true), CROSSBOW = new Shot(3.15, 0.05, 0.99, 0, true, false);
+        TRIDENT = new Shot(2.5, 0.05, 0.99, 0, true, true), CROSSBOW = new Shot(3.15, 0.05, 0.99, 0, true, false), MULTISHOT = new Shot(3.15, 0.05, 0.99, 0, true, false, true);
+    /** Angle between the arrows of a Multishot crossbow. */
+    private static final float SPREAD = 10;
     private static final int MAX_TICKS = 200;
     /** Part of a flight tick over which the line leaves the hand and joins the real path. */
     private static final double HAND = 5;
@@ -55,6 +59,8 @@ public final class Trajectories extends Module {
     /** The last path and what it was computed for: a still camera costs nothing until the next tick. */
     private List<Vec3> path;
     private Entity hit;
+    /** The side arrows of Multishot. */
+    private final List<List<Vec3>> sides = new ArrayList<>();
     private Shot lastShot;
     private Vec3 lastEye = Vec3.ZERO, lastLook = Vec3.ZERO;
     private long lastTime;
@@ -68,6 +74,7 @@ public final class Trajectories extends Module {
     @Override public void onDisable() {
         path = null;
         hit = null;
+        sides.clear();
         flights.clear();
     }
 
@@ -91,7 +98,7 @@ public final class Trajectories extends Module {
         if (stack.is(Items.TRIDENT)) return drawing || fullDraw.on() ? TRIDENT : null;
         if (stack.is(Items.CROSSBOW)) {
             var loaded = stack.get(DataComponents.CHARGED_PROJECTILES);
-            return loaded == null || loaded.isEmpty() || loaded.contains(Items.FIREWORK_ROCKET) ? null : CROSSBOW;
+            return loaded == null || loaded.isEmpty() || loaded.contains(Items.FIREWORK_ROCKET) ? null : loaded.items().size() > 1 ? MULTISHOT : CROSSBOW;
         }
         if (stack.is(Items.SNOWBALL) || stack.is(Items.ENDER_PEARL) || stack.is(ItemTags.EGGS)) return THROWN;
         if (stack.is(Items.SPLASH_POTION) || stack.is(Items.LINGERING_POTION)) return POTION;
@@ -136,6 +143,14 @@ public final class Trajectories extends Module {
         // Seen from the eye the path would be a point: start it at the hand.
         double yaw = Math.toRadians(p.getYRot()), handX = -Math.cos(yaw) * 0.3, handZ = -Math.sin(yaw) * 0.3;
         int paint = hit == null ? color.argb() : targetColor.argb();
+        for (int s = 0; s < sides.size(); s++) {
+            List<Vec3> side = sides.get(s);
+            for (int i = 2; i < side.size(); i++) {
+                Vec3 a = side.get(i - 1), b = side.get(i);
+                batch.line(a.x, a.y, a.z, b.x, b.y, b.z, color.argb(), width.flt());
+            }
+            mark(batch, side.getLast(), color.argb());
+        }
         for (int i = 1; i < path.size(); i++) {
             Vec3 a = path.get(i - 1), b = path.get(i);
             double from = Math.max(0, 1 - (i - 1) / HAND), to = Math.max(0, 1 - i / HAND);
@@ -151,7 +166,15 @@ public final class Trajectories extends Module {
         Vec3 flat = Vec3.directionFromRotation(p.getXRot(), p.getYRot());
         Vec3 velocity = new Vec3(flat.x, -Math.sin(Math.toRadians(p.getXRot() + shot.tilt)), flat.z).normalize().scale(shot.speed);
         if (shot.carried) velocity = velocity.add(p.getX() - p.xo, p.onGround() ? 0 : p.getY() - p.yo, p.getZ() - p.zo);
-        hit = null;
+        sides.clear();
+        if (shot.spread) for (int side = -1; side <= 1; side += 2) {
+            // Vanilla turns the side arrows around the player's own up direction, not around the world's.
+            Vec3 look = p.getViewVector(1), right = look.cross(p.getUpVector(1));
+            double angle = Math.toRadians(SPREAD * side);
+            Vec3 way = look.scale(Math.cos(angle)).add(right.scale(Math.sin(angle))).scale(shot.speed);
+            sides.add(Ballistics.path(eye.subtract(0, 0.1, 0), way, shot.gravity, shot.drag, shot.arrow, MAX_TICKS, (from, to) -> stop(p, from, to)));
+        }
+        hit = null; // the middle arrow last: its target gets the box
         path = Ballistics.path(eye.subtract(0, 0.1, 0), velocity, shot.gravity, shot.drag, shot.arrow, MAX_TICKS, (from, to) -> stop(p, from, to));
     }
 

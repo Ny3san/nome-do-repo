@@ -4,7 +4,6 @@ import dev.pitufos.client.memory.Layers;
 import dev.pitufos.client.module.Category;
 import dev.pitufos.client.module.Module;
 import dev.pitufos.client.setting.BoolSetting;
-import dev.pitufos.client.setting.NumberSetting;
 import dev.pitufos.client.setting.RangeSetting;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
@@ -18,8 +17,9 @@ abstract class AutoHit extends Module {
     /** Ticks a player takes no damage after a hit. */
     private static final int IMMUNE = 10;
 
-    private NumberSetting charge;
-    private RangeSetting delay;
+    private RangeSetting charge, delay;
+    /** The charge the next hit waits for, a new one after every hit. */
+    private int charged;
     private BoolSetting onlyVulnerable, crits, shieldCheck, weaponOnly, holding;
     /** Counts the ticks of this module. */
     int tick;
@@ -35,8 +35,9 @@ abstract class AutoHit extends Module {
 
     /** Called last in the constructor, so these rows follow the module's own. */
     final void addHitRules() {
-        charge = add(new NumberSetting("Wait For Charge", 0, 0, 100, 5).suffix("%")
-            .desc("Attack charge a hit waits for. 0 hits at once, 100 with full damage. A mace smash never waits."));
+        charge = add(new RangeSetting("Attack Charge", 80, 100, 0, 100).suffix("%")
+            .desc("Random attack charge each hit waits for. 0 hits at once but weakly, 100 with full damage. A mace smash never waits."));
+        charged = charge.roll();
         delay = add(CombatRules.ms("Delay", 0, 500).desc("Random time between the hit being possible and the hit."));
         onlyVulnerable = add(new BoolSetting("Only Vulnerable", true)
             .desc("Waits while the player still takes no damage from the last hit."));
@@ -85,6 +86,7 @@ abstract class AutoHit extends Module {
         hitAt = -1;
         struck = target;
         struckAt = tick;
+        charged = charge.roll();
         AutoShieldBreaker.hit(p, target);
     }
 
@@ -96,7 +98,7 @@ abstract class AutoHit extends Module {
 
     private boolean worth(LocalPlayer p, Player target) {
         boolean smash = p.getMainHandItem().is(Items.MACE) && AutoMace.canSmash(p);
-        return (smash || p.getAttackStrengthScale(0.5f) * 100 >= charge.flt())
+        return (smash || p.getAttackStrengthScale(0.5f) * 100 >= Math.clamp(charged, charge.get().low(), charge.get().high()))
             && (!onlyVulnerable.on() || CombatRules.vulnerable(p, target) && !(target == struck && tick - struckAt < IMMUNE))
             && !(shieldCheck.on() && AutoShieldBreaker.shielded(p, target))
             && (!crits.on() || smash || critNow(p)); // last: it lets go of W
