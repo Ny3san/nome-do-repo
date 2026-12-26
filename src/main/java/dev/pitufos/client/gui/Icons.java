@@ -14,7 +14,7 @@ public enum Icons {
     SETTINGS, GEAR, SEARCH, USER_ADD, ENTER, LOGO, DISC, DOWN, UP, CHECK, KEYBINDS, GLOW, PETAL, WIDGETS, SWORDS, BLOSSOM;
 
     static void draw(GuiGraphicsExtractor c, Icons icon, int x, int y, int color) {
-        UiAtlas.sprite(c, icon.ordinal(), x, y, 9, icon == DRDONUT ? 0xFFFFFFFF : color);
+        UiAtlas.sprite(c, icon.ordinal(), x, y, 9, color);
     }
 
     void paint(Graphics2D g) {
@@ -73,20 +73,18 @@ public enum Icons {
                 g.fillOval(9, 9, 6, 6);
             }
             case DRDONUT -> {
-                g.rotate(-Math.PI / 12, 12, 12);
-                g.setComposite(AlphaComposite.SrcOver.derive(0.55f));
-                g.fillOval(1, 4, 22, 18);
-                g.setComposite(AlphaComposite.SrcOver);
-                Path2D icing = new Path2D.Float();
-                icing.moveTo(1, 12);
-                icing.curveTo(1, 0, 23, 0, 23, 12);
-                icing.curveTo(23, 16, 19, 13, 18, 16);
-                icing.curveTo(17, 20, 14, 20, 13, 17);
-                icing.curveTo(12, 14, 9, 19, 7, 16);
-                icing.curveTo(5, 13, 1, 16, 1, 12);
-                g.fill(icing);
+                g.fillOval(1, 1, 22, 22);
                 g.setComposite(AlphaComposite.Clear);
-                g.fillOval(8, 8, 8, 5);
+                g.fillOval(8, 8, 8, 8);
+                g.setStroke(new BasicStroke(1.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                // sprinkles, each turned another way
+                for (int turn : new int[]{20, 100, -30, 60, 0, 125}) {
+                    var at = g.getTransform();
+                    g.rotate(Math.toRadians(turn), 12, 4.6);
+                    g.draw(new java.awt.geom.Line2D.Float(10.8f, 4.6f, 13.2f, 4.6f));
+                    g.setTransform(at);
+                    g.rotate(Math.PI / 3, 12, 12);
+                }
             }
             case CONFIGS -> {
                 Path2D path = new Path2D.Float();

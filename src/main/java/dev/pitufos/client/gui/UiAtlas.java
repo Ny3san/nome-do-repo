@@ -12,7 +12,6 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -77,20 +76,8 @@ public final class UiAtlas {
             int large = i - Icons.values().length;
             Icons icon = large < 0 ? Icons.values()[i] : LARGE_ICONS[large];
             Graphics2D tile = (Graphics2D) (large < 0 ? g.create(i % 16 * CELL, i / 16 * CELL, CELL, CELL) : g.create(large * LARGE, HEIGHT - LARGE, LARGE, LARGE));
-            if (large >= 0) {
-                tile.scale((double) LARGE / CELL, (double) LARGE / CELL);
-                tile.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            }
-            if (icon == Icons.DRDONUT) {
-                try (var input = UiAtlas.class.getResourceAsStream("/assets/pitufosclient/textures/gui/drdonut.png")) {
-                    if (input == null) throw new IllegalStateException("Missing DrDonut icon");
-                    tile.drawImage(ImageIO.read(input), 0, 0, CELL, CELL, null);
-                } catch (java.io.IOException e) {
-                    throw new IllegalStateException("Could not load DrDonut icon", e);
-                }
-            } else {
-                icon.paint(tile);
-            }
+            if (large >= 0) tile.scale((double) LARGE / CELL, (double) LARGE / CELL);
+            icon.paint(tile);
             tile.dispose();
         }
         for (int i = 32; i < advances.length; i++) {
