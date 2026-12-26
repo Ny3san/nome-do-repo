@@ -1670,6 +1670,7 @@ public final class CombatGameTest implements FabricClientGameTest {
 
     private void menuV2() {
         reset(START, 0, 0);
+        client(mc -> { mc.options.screenEffectScale().set(0.0); return null; }); // common in PvP, and no reason for a still menu
         client(mc -> { dev.pitufos.client.config.GuiSettings.V2.set(false); return null; });
         context.setScreen(ClickGuiScreen::open);
         context.waitTicks(15);
@@ -1697,6 +1698,7 @@ public final class CombatGameTest implements FabricClientGameTest {
         context.waitTicks(10);
         double turned = Math.IEEEremainder((float) screen("turn") - from, 2 * Math.PI);
         expect(turned > 0.05 && turned < 0.4, "MenuV2: the flower should turn slowly clockwise, turned " + turned);
+        client(mc -> { mc.options.screenEffectScale().set(1.0); return null; });
         double[] over = petal(0);
         point(over[0], over[1]);
         context.waitTicks(40);

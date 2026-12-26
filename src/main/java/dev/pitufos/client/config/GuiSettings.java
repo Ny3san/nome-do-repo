@@ -2,7 +2,6 @@ package dev.pitufos.client.config;
 
 import dev.pitufos.client.setting.*;
 import java.util.List;
-import net.minecraft.client.Minecraft;
 
 /** Settings of the ClickGUI itself (shown in the "Client settings" drawer). */
 public final class GuiSettings {
@@ -11,7 +10,7 @@ public final class GuiSettings {
     public static final BoolSetting FOG = new BoolSetting("Fog", false);
     public static final BoolSetting PARTICLES = new BoolSetting("Particles", true);
     public static final BoolSetting REDUCE_MOTION = new BoolSetting("Reduce Motion", false)
-        .desc("Keep the menu still. Also follows Minecraft's Screen Effects at zero.");
+        .desc("Keep the menu still.");
     public static final BoolSetting SHOW_PERF = new BoolSetting("Show FPS / VSync", true);
     public static final BoolSetting SHOW_DESC = new BoolSetting("Show Descriptions", true);
     public static final NumberSetting CLICK_SOUND = new NumberSetting("Click Sound", 50, 0, 100, 5).suffix("%")
@@ -24,7 +23,7 @@ public final class GuiSettings {
     public static final BoolSetting V2 = new BoolSetting("Pitufos v2", false);
 
     public static boolean reducedMotion() {
-        return REDUCE_MOTION.on() || Minecraft.getInstance().options.screenEffectScale().get() == 0;
+        return REDUCE_MOTION.on();
     }
 
     private GuiSettings() {}
